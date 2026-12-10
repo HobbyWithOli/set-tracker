@@ -101,7 +101,7 @@
   .lvbtns { display: flex; gap: 8px; }
   .lvbtns button { flex: 1; font-size: 14px; }
   .focus { border-color: #15803d; }
-  .gate { padding: 0 14px 8px; font-size: 12.5px; color: var(--dim); line-height: 1.5; }
+  .gate { padding: 0 0 10px; font-size: 12.5px; color: var(--dim); line-height: 1.5; }
   .gate b { color: var(--warn); font-weight: 600; margin-right: 2px; }
   .gate .ok { color: var(--accent); } .gate .no { color: var(--text); }
   .sk.locked .name { opacity: .75; }
@@ -113,6 +113,8 @@
   .bench .u { font-size: 12px; color: var(--dim); margin-left: 1px; }
   .bench [data-binc] { color: var(--text); width: 52px; font-size: 16px; }
   .benchbox { margin-top: 14px; }
+  .setup { position: fixed; inset: 0; background: var(--bg); z-index: 15; overflow-y: auto; padding-top: env(safe-area-inset-top); }
+  .setup .u { font-size: 12px; color: var(--dim); margin-left: 4px; min-width: 30px; }
   .sechead { font-size: 13px; text-transform: none; color: var(--accent); margin: 18px 2px -4px; font-weight: 700; }
   .note { color: var(--dim); font-size: 13px; margin: 8px 2px 0; }
   .extras .group { margin-top: 10px; }
@@ -170,6 +172,7 @@
       <input type="file" id="importFile" accept="application/json" class="hidden">
     </div>
     <div class="toolbar">
+      <button id="retest">Retest strength</button>
       <button id="resetWk" class="del">Clear this week</button>
     </div>
   </div>
@@ -177,6 +180,14 @@
   <div class="history" id="history"></div>
   <p class="hint" id="hint"></p>
 </main>
+
+<div class="setup hidden" id="setup"><div class="wrap">
+  <h1 style="margin-top:18px">Strength check</h1>
+  <p class="note" style="font-size:14px">Enter your current best for each test. Skip anything you haven't tried (leave it at 0). This sets your starting level on every skill and decides which skills you can see.</p>
+  <div id="setupRows"></div>
+  <div class="toolbar" style="position:sticky;bottom:0;background:var(--bg);padding:12px 0">
+    <button id="setupCancel">Cancel</button><button id="setupSave" class="primary">Save & set my levels</button></div>
+</div></div>
 
 <div class="modal hidden" id="modal"><div class="box">
   <p id="mMsg"></p><textarea id="mText" class="hidden" spellcheck="false"></textarea>
@@ -432,6 +443,53 @@ const needText = id => Object.entries(GATES[id].need).map(([b, v]) => {
   return `<span class="${ok ? 'ok' : 'no'}">${esc(BNAME[b][1])} ${bestOf(b)}${u}/${v}${u}</span>`;
 }).join(' · ');
 
+// Starting levels from benchmarks: [skill, bench, minimum, level index to start at]
+const START = [
+  ['k_pppu', 'pushups', 20, 1], ['k_archer', 'pushups', 20, 1],
+  ['k_pike', 'pushups', 15, 1], ['k_pike', 'epike', 8, 3], ['k_pike', 'epike', 12, 4],
+  ['k_mu', 'pullups', 5, 1], ['k_mu', 'ctb', 3, 2], ['k_mu', 'dips', 8, 3],
+  ['k_fl', 'hhang', 30, 1], ['k_hhang', 'hhang', 20, 2], ['k_hhang', 'hhang', 30, 3],
+  ['k_lsit', 'support', 30, 2], ['k_lsit', 'lsit', 10, 5], ['k_straddle', 'lsit', 10, 3],
+  ['k_hs', 'cwhs', 30, 1], ['k_hs', 'cwhs', 45, 2], ['k_hs', 'cwhs', 60, 3],
+  ['k_hspu', 'dips', 10, 1], ['k_frog', 'frog', 10, 2], ['k_frog', 'frog', 30, 3], ['k_elbow', 'frog', 30, 0],
+  ['k_ppl', 'lean', 20, 3], ['k_tplanche', 'safrog', 10, 1], ['k_pppu', 'pppu', 8, 2], ['k_pppu', 'pppu', 10, 3],
+  ['k_german', 'german', 20, 2], ['k_german', 'german', 30, 3], ['k_bl', 'german', 30, 1],
+  ['k_pistol', 'squats', 20, 2], ['k_shstand', 'ringsup', 30, 3]
+];
+const HOWTO = { pullups: 'Dead hang, chin over bar, no kipping', ctb: 'Chest touches the bar', dips: 'Parallettes or bar, shoulders below elbows',
+  pushups: 'Chest to floor, full lockout', epike: 'Feet on a chair, head to floor', pppu: 'Hands by waist, leaning forward',
+  squats: 'Hips below knees, heels down', hhang: 'Hanging, lower back rounded, legs straight', german: 'Rings or bar, hanging behind you',
+  cwhs: 'Facing the wall, body straight', lean: 'Shoulders well past hands, straight arms', safrog: 'Knees on elbows, arms locked',
+  frog: 'Knees on bent elbows, toes off', support: 'Arms locked, shoulders down', ringsup: 'Rings turned out, arms locked', lsit: 'Legs straight, parallel to floor' };
+
+function openSetup() {
+  document.getElementById('setupRows').innerHTML = `<section class="group">${BENCH.map(([id, name, unit]) => `<div class="ex">
+    <div class="name">${esc(name)}<small>${esc(HOWTO[id])}</small></div>
+    <label class="bval"><input type="number" min="0" inputmode="numeric" data-sb="${id}" value="${bestOf(id)}" aria-label="${esc(name)}"><span class="u">${unit === 's' ? 'sec' : 'reps'}</span></label></div>`).join('')}</section>`;
+  document.getElementById('setup').classList.remove('hidden'); scrollTo(0, 0);
+}
+function applyStart() {
+  // raise (never lower) each skill to the level your bests justify, stopping before any locked level
+  let moved = 0;
+  START.forEach(([id, b, min, lvl]) => {
+    const st = sk(id); if (bestOf(b) < min || st.level >= lvl) return;
+    let L = lvl; while (L > 0 && blocked(id, L)) L--;
+    if (L > st.level) { st.level = L; st.log.push({ level: L, date: iso(new Date()) }); moved++; }
+  });
+  return moved;
+}
+document.getElementById('setupSave').onclick = () => {
+  state.bench = state.bench || {};
+  document.querySelectorAll('[data-sb]').forEach(i => state.bench[i.dataset.sb] = Math.max(0, parseInt(i.value) || 0));
+  const before = ALL_SKILLS.filter(k => !blocked(k.id, sk(k.id).level)).length;
+  const moved = applyStart(); state.setupDone = true; save();
+  document.getElementById('setup').classList.add('hidden'); editing = false; render(); scrollTo(0, 0);
+  const now = ALL_SKILLS.filter(k => !blocked(k.id, sk(k.id).level)).length;
+  showToast(`${moved} skill${moved === 1 ? '' : 's'} levelled · ${now} of ${ALL_SKILLS.length} skills available`);
+};
+document.getElementById('setupCancel').onclick = () => { state.setupDone = true; save(); document.getElementById('setup').classList.add('hidden'); };
+document.getElementById('retest').onclick = openSetup;
+
 const MUST = ['k_pppu', 'k_archer', 'k_pike', 'k_mu', 'k_fl', 'k_lsit', 'k_hollow'];
 
 function skRow(k, wd, focus) {
@@ -440,7 +498,8 @@ function skRow(k, wd, focus) {
   const since = st.log.length ? ` · since ${fmt(fromIso(st.log[st.log.length - 1].date))}` : '';
   const locked = blocked(k.id, st.level);               // can't train this level yet
   const nextLocked = !locked && st.level < last && blocked(k.id, st.level + 1);
-  const gate = (locked || nextLocked) ? `<div class="gate"><b>${locked ? 'Locked' : `L${GATES[k.id].from + 1} unlocks at`}</b> ${needText(k.id)}</div>` : '';
+  if (locked) return '';
+  const gate = nextLocked ? `<div class="gate"><b>Next level unlocks at</b> ${needText(k.id)}</div>` : '';
   return `<div class="sk ${locked ? 'locked' : ''}"><div class="ex">
     <div class="name">${esc(k.name)}
       <small><span class="lvl ${locked ? 'lock' : st.level === last ? 'max' : ''}">L${st.level + 1}/${last + 1}</span>${esc(step[0])} · <span class="goal">${esc(step[1])}</span></small>
@@ -448,13 +507,13 @@ function skRow(k, wd, focus) {
     ${locked ? '' : `<button class="minus" data-dec="${k.id}" ${n ? '' : 'disabled'} aria-label="Remove a set">−</button>
     <div class="n ${n ? '' : 'zero'}">${n}</div>
     <button class="plus" data-inc="${k.id}" aria-label="Add a set">+</button>`}</div>
-    ${gate}
     <details data-open="${k.id}"${openSk.has(k.id) ? ' open' : ''}><summary>${focus && !locked ? `${n} / ${t} sets this week · ` : ''}progression${since}</summary>
       <ol class="ladder">${k.steps.map((p, i) => `<li class="${i < st.level ? 'done' : i === st.level ? 'cur' : ''}">
         <b>${i < st.level ? '✓' : 'L' + (i + 1)}</b><span>${esc(p[0])}${blocked(k.id, i) ? ' <i class="lk">locked</i>' : ''}</span><em>${esc(p[1])}</em></li>`).join('')}</ol>
+      ${gate}
       <div class="lvbtns"><button data-lvdown="${k.id}" ${st.level ? '' : 'disabled'}>← Back a level</button>
         <button class="primary" data-lvup="${k.id}" ${st.level < last && !locked && !nextLocked ? '' : 'disabled'}>${
-          st.level >= last ? 'Mastered' : locked || nextLocked ? 'Locked — hit the benchmarks' : 'Hit the goal → level up'}</button></div>
+          st.level >= last ? 'Mastered' : nextLocked ? 'Locked — retest when stronger' : 'Hit the goal → level up'}</button></div>
     </details></div>`;
 }
 
@@ -519,7 +578,7 @@ function editHtml() {
   </section>`; }).join('');
   const skills = TREE.map(f => `<section class="group"><div class="ghead"><h2>${esc(f.fam)}</h2></div>
     ${f.skills.map(k => { const st = sk(k.id); return `<div class="edit-sk">
-      <span>${esc(k.name)}</span>
+      <span>${esc(k.name)}${blocked(k.id, st.level) ? ' <i class="lk">locked</i>' : ''}</span>
       <input type="number" min="0" inputmode="numeric" data-ktarget="${k.id}" value="${st.target}" aria-label="Weekly sets" style="width:100%">
       <label><input type="checkbox" data-kmust="${k.id}" ${st.must ? 'checked' : ''} style="width:auto"> Must do</label>
       <select data-klevel="${k.id}" aria-label="Current level">${k.steps.map((p, i) =>
@@ -553,15 +612,17 @@ function render() {
 
   if (editing) { document.getElementById('groups').innerHTML = editHtml(); renderHistory(); return; }
 
+  const hiddenN = ALL_SKILLS.filter(k => blocked(k.id, sk(k.id).level)).length;
   const extraSkills = TREE.map(f => {
-    const ks = f.skills.filter(k => !sk(k.id).must);
+    const ks = f.skills.filter(k => !sk(k.id).must && !blocked(k.id, sk(k.id).level));
     return ks.length ? `<section class="group"><div class="ghead"><h2>${esc(f.fam)} skills</h2></div>${ks.map(k => skRow(k, wd, false)).join('')}</section>` : '';
   }).join('');
   document.getElementById('groups').innerHTML =
-    `<h3 class="sechead">Must do</h3>` + must.map(g => groupCard(g, w, wd)).join('') + benchHtml() +
+    `<h3 class="sechead">Must do</h3>` + must.map(g => groupCard(g, w, wd)).join('') +
     `<details class="extras" data-open="_extras"${openSk.has('_extras') ? ' open' : ''}>
       <summary><span>If you've got energy</span><span>${restSets ? `${restSets} sets` : 'legs, grip & other skills'}</span></summary>
-      ${rest.map(g => groupCard(g, w, wd)).join('')}${extraSkills}</details>`;
+      ${rest.map(g => groupCard(g, w, wd)).join('')}${extraSkills}
+      ${hiddenN ? `<p class="note" style="text-align:center;margin-top:12px">${hiddenN} more skill${hiddenN === 1 ? '' : 's'} appear as you get stronger. Retest from Edit.</p>` : ''}</details>`;
   renderHistory();
 }
 
@@ -725,6 +786,7 @@ document.addEventListener('visibilitychange', () => {
 state = load();
 viewWeek = thisWeek();
 render();
+if (!state.setupDone) openSetup();
 </script>
 </body>
 </html>
