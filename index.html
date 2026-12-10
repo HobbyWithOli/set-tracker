@@ -140,6 +140,24 @@
 </style>
 </head>
 <body>
+<style>
+  .lad { border-top: 1px solid var(--line); padding: 12px 14px; }
+  .lad .top { display: flex; align-items: center; gap: 10px; }
+  .lad .name { flex: 1; min-width: 0; }
+  .lad .cur { font-size: 17px; font-weight: 650; line-height: 1.25; }
+  .lad .sub { display: block; color: var(--dim); font-size: 12.5px; margin-top: 3px; }
+  .lad .sub b { color: var(--text); font-weight: 600; }
+  .lad .act { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+  .lvup { padding: 6px 12px; font-size: 14px; font-weight: 600; background: transparent; border-color: #15803d; color: var(--accent); }
+  .lvup:disabled { border-color: var(--line); color: var(--dim); opacity: 1; }
+  .linkbtn { background: none; border: 0; color: var(--dim); font-size: 13px; padding: 6px 4px; text-decoration: underline; text-underline-offset: 3px; }
+  .needs { font-size: 12.5px; color: var(--dim); }
+  .needs b { color: var(--warn); font-weight: 600; }
+  .lad .ladder { margin: 10px 0 0; }
+  .nicehead { color: var(--dim); }
+  .grouplabel { padding: 12px 14px 4px; display: flex; justify-content: space-between; align-items: baseline; }
+  .grouplabel h2 { font-size: 15px; margin: 0; }
+</style>
 <header>
   <div class="wrap">
     <div class="toprow">
@@ -163,27 +181,23 @@
 
   <div id="editTools" class="hidden">
     <div class="toolbar">
-      <button id="addEx">+ Add exercise</button>
-      <button id="addGroup">+ Add muscle group</button>
-    </div>
-    <div class="toolbar">
+      <button id="retest">Retest strength</button>
       <button id="exportBtn">Export backup</button>
       <button id="importBtn">Import backup</button>
       <input type="file" id="importFile" accept="application/json" class="hidden">
     </div>
     <div class="toolbar">
-      <button id="retest">Retest strength</button>
       <button id="resetWk" class="del">Clear this week</button>
     </div>
   </div>
 
   <div class="history" id="history"></div>
-  <p class="hint" id="hint"></p>
+  <p class="hint">Tap + after each set. Hit the goal, then Level up to move to the next exercise on the ladder.</p>
 </main>
 
 <div class="setup hidden" id="setup"><div class="wrap">
   <h1 style="margin-top:18px">Strength check</h1>
-  <p class="note" style="font-size:14px">Enter your current best for each test. Skip anything you haven't tried (leave it at 0). This sets your starting level on every skill and decides which skills you can see.</p>
+  <p class="note" style="font-size:14px">Enter your current best for each test. Leave anything you haven't tried at 0. This sets where you start on every ladder and which ones you can see.</p>
   <div id="setupRows"></div>
   <div class="toolbar" style="position:sticky;bottom:0;background:var(--bg);padding:12px 0">
     <button id="setupCancel">Cancel</button><button id="setupSave" class="primary">Save & set my levels</button></div>
@@ -196,397 +210,254 @@
 <div class="toast" id="toast"><span id="toastMsg"></span><button id="undoBtn">Undo</button></div>
 
 <script>
+{
 const KEY = 'setTracker.v1';
-const DEFAULT = {
-  groups: [
-    { id: 'chest',     name: 'Chest',            target: 10 },
-    { id: 'back',      name: 'Back',             target: 12 },
-    { id: 'shoulders', name: 'Shoulders',        target: 8 },
-    { id: 'arms',      name: 'Arms',             target: 6 },
-    { id: 'quads',     name: 'Quads',            target: 10 },
-    { id: 'posterior', name: 'Hamstrings & Glutes', target: 10 },
-    { id: 'calves',    name: 'Calves',           target: 6 },
-    { id: 'core',      name: 'Core',             target: 12 },
-    { id: 'grip',      name: 'Grip',             target: 6 }
-  ],
-  exercises: [
-    { id: 'e1',  name: 'Push-up',              group: 'chest' },
-    { id: 'e2',  name: 'Dip (rings/parallettes)', group: 'chest' },
-    { id: 'e3',  name: 'Pull-up',              group: 'back' },
-    { id: 'e4',  name: 'Ring row',             group: 'back' },
-    { id: 'e5',  name: 'Band face pull',       group: 'back' },
-    { id: 'e6',  name: 'Pike push-up',         group: 'shoulders' },
-    { id: 'e7',  name: 'Chin-up',              group: 'arms' },
-    { id: 'e8',  name: 'Squat',                group: 'quads' },
-    { id: 'e9',  name: 'Bulgarian split squat', group: 'quads' },
-    { id: 'e10', name: 'Romanian deadlift',    group: 'posterior' },
-    { id: 'e11', name: 'Glute bridge',         group: 'posterior' },
-    { id: 'e12', name: 'Calf raise',           group: 'calves' },
-    { id: 'e13', name: 'Hanging leg raise',    group: 'core' },
-    { id: 'e14', name: 'Hollow hold',          group: 'core' },
-    { id: 'e15', name: 'Dead hang',            group: 'grip' }
-  ],
-  skills: {},
-  tab: 'basics',
-  weeks: {}
-};
 
-// Skill progressions: each step is [name, goal to hit before levelling up]
-const TREE = [
-  { fam: 'Core & compression', skills: [
-    { id: 'k_hollow', name: 'Hollow body hold', steps: [
-      ['Tuck hollow hold', '3 × 30s'], ['One leg extended', '3 × 30s'], ['Full hollow hold', '3 × 30s'],
-      ['Full hollow hold', '3 × 60s'], ['Hollow rocks', '3 × 20']] },
-    { id: 'k_hhang', name: 'Hollow body hang', steps: [
-      ['Active scap hang', '3 × 20s'], ['Hollow hang, knees tucked', '3 × 20s'], ['Hollow hang, legs straight', '3 × 30s'],
-      ['Hollow hang, legs straight', '3 × 45s']] },
-    { id: 'k_compact', name: 'Compact leg lifts', steps: [
-      ['Seated knee lifts', '3 × 10'], ['Single straight-leg lifts', '3 × 10 / leg'], ['Double leg lifts, knees bent', '3 × 8'],
-      ['Straight-leg lifts, hands by hips', '3 × 8'], ['Straight-leg lifts, hands by knees', '3 × 8']] },
-    { id: 'k_lsit', name: 'L-sit', steps: [
-      ['Foot-supported L-sit', '3 × 20s'], ['One-leg L-sit', '3 × 15s / leg'], ['Tuck L-sit', '3 × 20s'],
-      ['Advanced tuck L-sit', '3 × 15s'], ['Full L-sit', '3 × 10s'], ['Full L-sit', '3 × 30s']] },
-    { id: 'k_straddle', name: 'Straddle sit', steps: [
-      ['Pike compression lifts', '3 × 10'], ['Straddle sit, hands in front', '3 × 30s'], ['Straddle sit, single heel lift', '3 × 10s / leg'],
-      ['Straddle L-sit', '3 × 5s'], ['Straddle L-sit', '3 × 15s']] }
-  ]},
-  { fam: 'Balance & inversion', skills: [
-    { id: 'k_frog', name: 'Frog stand', steps: [
-      ['Frog stand, toes on floor', '3 × 20s'], ['Frog stand', '3 × 10s'], ['Frog stand', '3 × 30s'], ['Frog stand', '1 × 60s']] },
-    { id: 'k_elbow', name: 'Elbow lever', steps: [
-      ['Elbow lever, feet supported', '3 × 20s'], ['Tucked elbow lever', '3 × 15s'], ['Straddle elbow lever', '3 × 10s'],
-      ['Full elbow lever', '3 × 15s'], ['One-arm elbow lever', '3 × 5s']] },
-    { id: 'k_shstand', name: 'Shoulder stand', steps: [
-      ['Floor shoulder stand (candle)', '3 × 30s'], ['Shoulder stand on parallettes, hips bent', '3 × 15s'],
-      ['Straight shoulder stand on parallettes', '3 × 20s'], ['Shoulder stand on rings', '3 × 10s']] },
-    { id: 'k_hs', name: 'Handstand', steps: [
-      ['Wall plank / wall walk', '3 × 30s'], ['Chest-to-wall handstand', '3 × 45s'], ['Wall toe pulls (balance off wall)', '3 × 10'],
-      ['Freestanding kick-ups', '10 tries, 5s+'], ['Freestanding handstand', '3 × 15s'], ['Freestanding handstand', '3 × 30s']] },
-    { id: 'k_hspu', name: 'Handstand push-up', steps: [
-      ['Feet-elevated pike push-up', '3 × 8'], ['Wall HSPU negatives', '3 × 5'], ['Partial-range wall HSPU', '3 × 5'],
-      ['Full wall HSPU', '3 × 5'], ['Deficit wall HSPU', '3 × 5'], ['Freestanding HSPU', '1 rep']] }
-  ]},
-  { fam: 'Straight-arm push', skills: [
-    { id: 'k_ppl', name: 'Pseudo planche lean', steps: [
-      ['Shallow lean', '3 × 20s'], ['Shoulders over wrists', '3 × 20s'], ['Deep lean', '3 × 20s'], ['Deep lean on parallettes', '3 × 30s']] },
-    { id: 'k_pppu', name: 'Pseudo planche push-up', steps: [
-      ['Push-up, hands by waist', '3 × 8'], ['PPPU, slight lean', '3 × 8'], ['PPPU, deep lean', '3 × 8'], ['PPPU on parallettes, deep lean', '3 × 10']] },
-    { id: 'k_tplanche', name: 'Tuck planche', steps: [
-      ['Straight-arm frog stand', '3 × 10s'], ['Tuck planche, knees on elbows (parallettes)', '3 × 5s'], ['Tuck planche', '3 × 10s'],
-      ['Tuck planche', '3 × 15s'], ['Advanced tuck planche', '3 × 5s'], ['Advanced tuck planche', '3 × 10s']] }
-  ]},
-  { fam: 'Pull & levers', skills: [
-    { id: 'k_german', name: 'German hang', steps: [
-      ['Rings German hang, feet on floor', '3 × 20s'], ['Tucked German hang', '3 × 20s'], ['German hang, legs extended', '3 × 30s'], ['Skin the cat', '3 × 5']] },
-    { id: 'k_fl', name: 'Front lever tuck', steps: [
-      ['Banded tuck front lever', '3 × 10s'], ['Tuck front lever', '3 × 5s'], ['Tuck front lever', '3 × 10s'],
-      ['Tuck front lever', '3 × 15s'], ['Advanced tuck front lever', '3 × 5s'], ['Advanced tuck front lever', '3 × 10s']] },
-    { id: 'k_bl', name: 'Tuck back lever', steps: [
-      ['Skin the cat negatives', '3 × 5'], ['Tuck back lever', '3 × 5s'], ['Tuck back lever', '3 × 15s'], ['Advanced tuck back lever', '3 × 10s']] },
-    { id: 'k_mu', name: 'Muscle-up', steps: [
-      ['Strict pull-ups', '3 × 5'], ['Explosive chest-to-bar pull-ups', '3 × 3'], ['Straight-bar dips', '3 × 8'],
-      ['Low-ring transition drill', '3 × 5'], ['Banded muscle-up', '3 × 3'], ['Muscle-up negatives', '3 × 3'],
-      ['Strict muscle-up', '1 rep'], ['Muscle-ups', '3 × 3']] }
-  ]},
-  { fam: 'Legs', skills: [
-    { id: 'k_pistol', name: 'Pistol squat', steps: [
-      ['Pistol to high box', '3 × 8 / leg'], ['Pistol to low box', '3 × 8 / leg'], ['Counterweight pistol', '3 × 5 / leg'],
-      ['Assisted pistol (door frame)', '3 × 5 / leg'], ['Full pistol', '3 × 3 / leg'], ['Full pistol', '3 × 8 / leg']] },
-    { id: 'k_rnordic', name: 'Reverse Nordic', steps: [
-      ['Short range (30° lean)', '3 × 8'], ['Half range', '3 × 8'], ['Full range, banded', '3 × 6'], ['Full range', '3 × 6']] }
-  ]},
-  { fam: 'Push strength', skills: [
-    { id: 'k_pike', name: 'Pike push-ups', steps: [
-      ['Pike push-up', '3 × 8'], ['Pike push-up', '3 × 12'], ['Feet-elevated pike push-up', '3 × 8'],
-      ['Feet-elevated pike push-up', '3 × 12'], ['Deficit feet-elevated pike push-up', '3 × 8']] },
-    { id: 'k_archer', name: 'Archer push-up', steps: [
-      ['Wide push-up', '3 × 10'], ['Incline archer push-up', '3 × 6 / side'], ['Archer push-up', '3 × 5 / side'],
-      ['Archer push-up', '3 × 8 / side'], ['Incline one-arm push-up', '3 × 5 / side']] }
-  ]},
-  { fam: 'Mobility', skills: [
-    { id: 'k_butcher', name: "Butcher's block", steps: [
-      ['Elbows on bench, hands together', '3 × 30s'], ['Deeper sit-back', '3 × 45s'], ['Deep sit-back', '3 × 60s'], ['Light weight in hands', '3 × 30s']] }
-  ]}
+// ---------- muscle groups ----------
+const GROUPS = [
+  { id: 'chest', name: 'Chest', target: 10, upper: true },
+  { id: 'back', name: 'Back', target: 12, upper: true },
+  { id: 'shoulders', name: 'Shoulders', target: 8, upper: true },
+  { id: 'arms', name: 'Arms', target: 6, upper: true },
+  { id: 'core', name: 'Core', target: 12, upper: true },
+  { id: 'quads', name: 'Quads', target: 10 },
+  { id: 'posterior', name: 'Hamstrings & glutes', target: 10 },
+  { id: 'calves', name: 'Calves', target: 6 },
+  { id: 'grip', name: 'Grip', target: 6 }
 ];
-const ALL_SKILLS = TREE.flatMap(f => f.skills);
 
-let state, editing = false, openSk = new Set(), viewWeek, lastAction = null, toastTimer;
+// ---------- ladders: [ladder name, group, must-do by default, steps [exercise, goal]] ----------
+const L = (id, name, group, must, steps, start = 0) => ({ id, name, group, must, steps, start });
+const LADDERS = [
+  // chest
+  L('l_push', 'Push-up', 'chest', true, [['Incline push-up', '3 × 12'], ['Push-up', '3 × 10'], ['Push-up', '3 × 15'],
+    ['Decline push-up', '3 × 12'], ['Ring push-up', '3 × 10'], ['Deep ring push-up', '3 × 10']]),
+  L('l_dip', 'Dip', 'chest', true, [['Bench dip', '3 × 12'], ['Support hold', '3 × 30s'], ['Dip negatives', '3 × 5'],
+    ['Band-assisted dip', '3 × 8'], ['Dip', '3 × 5'], ['Dip', '3 × 10'], ['Ring dip', '3 × 5'], ['Ring dip', '3 × 10']]),
+  L('k_pppu', 'Pseudo planche push-up', 'chest', true, [['Push-up, hands by waist', '3 × 8'], ['Pseudo planche push-up, slight lean', '3 × 8'],
+    ['Pseudo planche push-up, deep lean', '3 × 8'], ['Pseudo planche push-up on parallettes', '3 × 10']]),
+  L('k_archer', 'Archer push-up', 'chest', true, [['Wide push-up', '3 × 10'], ['Incline archer push-up', '3 × 6 / side'],
+    ['Archer push-up', '3 × 5 / side'], ['Archer push-up', '3 × 8 / side'], ['Incline one-arm push-up', '3 × 5 / side']]),
+  // back
+  L('l_pull', 'Pull-up', 'back', true, [['Scapular pull-up', '3 × 10'], ['Negative pull-up (5s down)', '3 × 5'],
+    ['Band-assisted pull-up', '3 × 8'], ['Pull-up', '3 × 3'], ['Pull-up', '3 × 5'], ['Pull-up', '3 × 8'],
+    ['Chest-to-bar pull-up', '3 × 5'], ['Archer pull-up', '3 × 3 / side']]),
+  L('l_row', 'Row', 'back', true, [['Incline ring row', '3 × 12'], ['Ring row', '3 × 10'], ['Horizontal ring row', '3 × 10'],
+    ['Feet-elevated ring row', '3 × 10'], ['Archer ring row', '3 × 6 / side']], 1),
+  L('l_face', 'Face pull', 'back', true, [['Band face pull', '3 × 15'], ['Band face pull, heavier band', '3 × 15'],
+    ['Ring face pull', '3 × 12'], ['Ring Y-raise', '3 × 10']]),
+  L('k_fl', 'Front lever', 'back', true, [['Banded tuck front lever', '3 × 10s'], ['Tuck front lever', '3 × 5s'], ['Tuck front lever', '3 × 10s'],
+    ['Tuck front lever', '3 × 15s'], ['Advanced tuck front lever', '3 × 5s'], ['Advanced tuck front lever', '3 × 10s']]),
+  L('k_mu', 'Muscle-up', 'back', true, [['Explosive chest-to-bar pull-up', '3 × 3'], ['Straight-bar dip', '3 × 8'],
+    ['Low-ring transition drill', '3 × 5'], ['Banded muscle-up', '3 × 3'], ['Muscle-up negatives', '3 × 3'],
+    ['Strict muscle-up', '1 rep'], ['Muscle-up', '3 × 3']]),
+  L('k_bl', 'Back lever', 'back', false, [['Skin the cat negatives', '3 × 5'], ['Tuck back lever', '3 × 5s'], ['Tuck back lever', '3 × 15s'],
+    ['Advanced tuck back lever', '3 × 10s']]),
+  // shoulders
+  L('k_pike', 'Pike push-up', 'shoulders', true, [['Pike push-up', '3 × 8'], ['Pike push-up', '3 × 12'], ['Feet-elevated pike push-up', '3 × 8'],
+    ['Feet-elevated pike push-up', '3 × 12'], ['Deficit feet-elevated pike push-up', '3 × 8']]),
+  L('k_hs', 'Handstand', 'shoulders', false, [['Wall walk / wall plank', '3 × 30s'], ['Chest-to-wall handstand', '3 × 45s'],
+    ['Wall toe pulls', '3 × 10'], ['Freestanding kick-ups', '10 tries, 5s+'], ['Freestanding handstand', '3 × 15s'], ['Freestanding handstand', '3 × 30s']]),
+  L('k_hspu', 'Handstand push-up', 'shoulders', false, [['Wall handstand push-up negatives', '3 × 5'], ['Partial wall handstand push-up', '3 × 5'],
+    ['Wall handstand push-up', '3 × 5'], ['Deficit wall handstand push-up', '3 × 5'], ['Freestanding handstand push-up', '1 rep']]),
+  L('k_ppl', 'Planche lean', 'shoulders', false, [['Shallow planche lean', '3 × 20s'], ['Planche lean, shoulders over wrists', '3 × 20s'],
+    ['Deep planche lean', '3 × 20s'], ['Deep planche lean on parallettes', '3 × 30s']]),
+  L('k_tplanche', 'Tuck planche', 'shoulders', false, [['Straight-arm frog stand', '3 × 10s'], ['Tuck planche, knees on elbows', '3 × 5s'],
+    ['Tuck planche', '3 × 10s'], ['Tuck planche', '3 × 15s'], ['Advanced tuck planche', '3 × 5s'], ['Advanced tuck planche', '3 × 10s']]),
+  L('k_frog', 'Frog stand', 'shoulders', false, [['Frog stand, toes down', '3 × 20s'], ['Frog stand', '3 × 10s'], ['Frog stand', '3 × 30s'], ['Frog stand', '1 × 60s']]),
+  L('k_shstand', 'Shoulder stand', 'shoulders', false, [['Floor shoulder stand', '3 × 30s'], ['Shoulder stand on parallettes, hips bent', '3 × 15s'],
+    ['Straight shoulder stand on parallettes', '3 × 20s'], ['Shoulder stand on rings', '3 × 10s']]),
+  L('k_german', 'German hang', 'shoulders', false, [['German hang, feet on floor', '3 × 20s'], ['Tucked German hang', '3 × 20s'],
+    ['German hang, legs extended', '3 × 30s'], ['Skin the cat', '3 × 5']]),
+  L('k_butcher', "Butcher's block", 'shoulders', false, [["Butcher's block stretch", '3 × 30s'], ["Butcher's block, deeper", '3 × 45s'],
+    ["Butcher's block, deep", '3 × 60s'], ["Butcher's block, light weight", '3 × 30s']]),
+  // arms
+  L('l_chin', 'Chin-up', 'arms', true, [['Chin-up negatives', '3 × 5'], ['Band-assisted chin-up', '3 × 8'], ['Chin-up', '3 × 3'],
+    ['Chin-up', '3 × 5'], ['Chin-up', '3 × 8'], ['Weighted chin-up', '3 × 5']]),
+  L('l_tri', 'Triceps', 'arms', true, [['Incline diamond push-up', '3 × 10'], ['Diamond push-up', '3 × 10'],
+    ['Ring triceps extension, high rings', '3 × 10'], ['Ring triceps extension, low rings', '3 × 10']]),
+  L('l_curl', 'Biceps curl', 'arms', false, [['Band curl', '3 × 12'], ['Dumbbell curl', '3 × 10'], ['Ring biceps curl', '3 × 10'], ['Ring biceps curl, low rings', '3 × 10']]),
+  // core
+  L('k_hollow', 'Hollow body', 'core', true, [['Tuck hollow hold', '3 × 30s'], ['Hollow hold, one leg out', '3 × 30s'],
+    ['Hollow hold', '3 × 30s'], ['Hollow hold', '3 × 60s'], ['Hollow rocks', '3 × 20']]),
+  L('k_lsit', 'L-sit', 'core', true, [['Foot-supported L-sit', '3 × 20s'], ['One-leg L-sit', '3 × 15s / leg'], ['Tuck L-sit', '3 × 20s'],
+    ['Advanced tuck L-sit', '3 × 15s'], ['L-sit', '3 × 10s'], ['L-sit', '3 × 30s']]),
+  L('l_hlr', 'Hanging leg raise', 'core', true, [['Hanging knee raise', '3 × 10'], ['Hanging bent-leg raise', '3 × 10'],
+    ['Hanging straight-leg raise', '3 × 8'], ['Toes-to-bar', '3 × 8'], ['Toes-to-bar', '3 × 12']]),
+  L('l_dragon', 'Dragon flag', 'core', false, [['Lying leg raise', '3 × 12'], ['Tuck dragon flag negatives', '3 × 5'],
+    ['Dragon flag negatives', '3 × 5'], ['Dragon flag', '3 × 3']]),
+  L('k_hhang', 'Hollow body hang', 'core', false, [['Active hang', '3 × 20s'], ['Hollow hang, knees tucked', '3 × 20s'],
+    ['Hollow hang', '3 × 30s'], ['Hollow hang', '3 × 45s']]),
+  L('k_compact', 'Compression', 'core', false, [['Seated knee lifts', '3 × 10'], ['Single straight-leg lifts', '3 × 10 / leg'],
+    ['Compact leg lifts, knees bent', '3 × 8'], ['Compact leg lifts, hands by hips', '3 × 8'], ['Compact leg lifts, hands by knees', '3 × 8']]),
+  L('k_straddle', 'Straddle sit', 'core', false, [['Pike compression lifts', '3 × 10'], ['Straddle sit, hands in front', '3 × 30s'],
+    ['Straddle sit, heel lifts', '3 × 10s / leg'], ['Straddle L-sit', '3 × 5s'], ['Straddle L-sit', '3 × 15s']]),
+  L('k_elbow', 'Elbow lever', 'core', false, [['Elbow lever, feet supported', '3 × 20s'], ['Tucked elbow lever', '3 × 15s'],
+    ['Straddle elbow lever', '3 × 10s'], ['Elbow lever', '3 × 15s'], ['One-arm elbow lever', '3 × 5s']]),
+  // legs
+  L('l_squat', 'Squat', 'quads', false, [['Bodyweight squat', '3 × 20'], ['Split squat', '3 × 10 / leg'], ['Bulgarian split squat', '3 × 10 / leg'],
+    ['Dumbbell Bulgarian split squat', '3 × 10 / leg'], ['Shrimp squat', '3 × 5 / leg']]),
+  L('k_pistol', 'Pistol squat', 'quads', false, [['Pistol to high box', '3 × 8 / leg'], ['Pistol to low box', '3 × 8 / leg'],
+    ['Counterweight pistol', '3 × 5 / leg'], ['Assisted pistol (door frame)', '3 × 5 / leg'], ['Pistol squat', '3 × 3 / leg'], ['Pistol squat', '3 × 8 / leg']]),
+  L('k_rnordic', 'Reverse Nordic', 'quads', false, [['Reverse Nordic, short range', '3 × 8'], ['Reverse Nordic, half range', '3 × 8'],
+    ['Reverse Nordic, banded', '3 × 6'], ['Reverse Nordic', '3 × 6']]),
+  L('l_rdl', 'Hip hinge', 'posterior', false, [['Dumbbell Romanian deadlift', '3 × 10'], ['Dumbbell Romanian deadlift, heavier', '3 × 10'],
+    ['Single-leg Romanian deadlift', '3 × 8 / leg'], ['Single-leg Romanian deadlift, dumbbell', '3 × 8 / leg']]),
+  L('l_bridge', 'Glute bridge', 'posterior', false, [['Glute bridge', '3 × 15'], ['Single-leg glute bridge', '3 × 10 / leg'],
+    ['Dumbbell hip thrust', '3 × 12'], ['Single-leg hip thrust', '3 × 10 / leg']]),
+  L('l_calf', 'Calf raise', 'calves', false, [['Calf raise', '3 × 20'], ['Single-leg calf raise', '3 × 12'], ['Weighted single-leg calf raise', '3 × 12']]),
+  L('l_hang', 'Dead hang', 'grip', false, [['Dead hang', '3 × 30s'], ['Dead hang', '3 × 60s'], ['Towel hang', '3 × 20s'],
+    ['Assisted one-arm hang', '3 × 15s / arm'], ['One-arm hang', '3 × 10s / arm']])
+];
+const LAD = Object.fromEntries(LADDERS.map(l => [l.id, l]));
 
+// ---------- benchmarks & gates ----------
+const BENCH = [
+  ['pullups', 'Strict pull-ups', 'reps', 'Dead hang, chin over bar, no kipping'], ['ctb', 'Chest-to-bar pull-ups', 'reps', 'Chest touches the bar'],
+  ['dips', 'Dips', 'reps', 'Shoulders below elbows'], ['pushups', 'Push-ups', 'reps', 'Chest to floor, full lockout'],
+  ['epike', 'Feet-elevated pike push-ups', 'reps', 'Feet on a chair, head to floor'], ['pppu', 'Pseudo planche push-ups', 'reps', 'Hands by waist, leaning forward'],
+  ['squats', 'Deep bodyweight squats', 'reps', 'Hips below knees, heels down'], ['hhang', 'Hollow body hang', 's', 'Lower back rounded, legs straight'],
+  ['german', 'German hang', 's', 'Hanging behind you on rings or bar'], ['cwhs', 'Chest-to-wall handstand', 's', 'Facing the wall, body straight'],
+  ['lean', 'Deep planche lean', 's', 'Shoulders well past hands, arms straight'], ['safrog', 'Straight-arm frog stand', 's', 'Knees on elbows, arms locked'],
+  ['frog', 'Frog stand', 's', 'Knees on bent elbows, toes off'], ['support', 'Parallette support hold', 's', 'Arms locked, shoulders down'],
+  ['ringsup', 'Ring support hold', 's', 'Rings turned out, arms locked'], ['lsit', 'Full L-sit', 's', 'Legs straight, parallel to floor'],
+  ['hang', 'Dead hang', 's', 'Two hands, full hang']
+];
+const BN = Object.fromEntries(BENCH.map(b => [b[0], b]));
+// from = first level needing the benchmarks (0 = whole ladder hidden until unlocked)
+const GATES = {
+  k_mu: { from: 0, need: { pullups: 8, dips: 10 } }, k_fl: { from: 1, need: { pullups: 8, hhang: 30 } },
+  k_bl: { from: 0, need: { german: 30 } }, k_hs: { from: 3, need: { cwhs: 60 } },
+  k_hspu: { from: 0, need: { cwhs: 45, epike: 12, dips: 10 } }, k_pppu: { from: 1, need: { pushups: 20 } },
+  k_tplanche: { from: 0, need: { lean: 30, pppu: 10, safrog: 30 } }, k_archer: { from: 1, need: { pushups: 20 } },
+  k_lsit: { from: 2, need: { support: 30 } }, k_straddle: { from: 3, need: { lsit: 10 } }, k_elbow: { from: 0, need: { frog: 30 } },
+  k_shstand: { from: 3, need: { ringsup: 30 } }, k_pistol: { from: 2, need: { squats: 20 } },
+  l_dip: { from: 6, need: { ringsup: 30 } }, l_pull: { from: 6, need: { pullups: 10 } }, l_hlr: { from: 3, need: { hang: 30 } }
+};
+// starting levels from benchmarks: [ladder, bench, minimum, level index]
+const START = [
+  ['l_push', 'pushups', 10, 1], ['l_push', 'pushups', 15, 2], ['l_push', 'pushups', 25, 3],
+  ['l_dip', 'support', 30, 2], ['l_dip', 'dips', 3, 3], ['l_dip', 'dips', 5, 4], ['l_dip', 'dips', 10, 5],
+  ['l_pull', 'pullups', 1, 1], ['l_pull', 'pullups', 3, 3], ['l_pull', 'pullups', 5, 4], ['l_pull', 'pullups', 8, 5], ['l_pull', 'ctb', 5, 6],
+  ['l_chin', 'pullups', 1, 1], ['l_chin', 'pullups', 3, 2], ['l_chin', 'pullups', 5, 3], ['l_chin', 'pullups', 8, 4],
+  ['l_tri', 'pushups', 15, 1], ['l_squat', 'squats', 20, 1], ['l_hang', 'hang', 60, 1], ['l_hlr', 'hang', 30, 1],
+  ['k_pppu', 'pushups', 20, 1], ['k_pppu', 'pppu', 8, 2], ['k_pppu', 'pppu', 10, 3], ['k_archer', 'pushups', 20, 1],
+  ['k_pike', 'pushups', 15, 1], ['k_pike', 'epike', 8, 3], ['k_pike', 'epike', 12, 4],
+  ['k_mu', 'ctb', 3, 1], ['k_fl', 'hhang', 30, 1], ['k_hhang', 'hhang', 20, 2], ['k_hhang', 'hhang', 30, 3],
+  ['k_lsit', 'support', 30, 2], ['k_lsit', 'lsit', 10, 5], ['k_straddle', 'lsit', 10, 3],
+  ['k_hs', 'cwhs', 30, 1], ['k_hs', 'cwhs', 45, 2], ['k_hs', 'cwhs', 60, 3], ['k_frog', 'frog', 10, 2], ['k_frog', 'frog', 30, 3],
+  ['k_ppl', 'lean', 20, 3], ['k_tplanche', 'safrog', 10, 1], ['k_german', 'german', 20, 2], ['k_german', 'german', 30, 3],
+  ['k_bl', 'german', 30, 1], ['k_pistol', 'squats', 20, 2], ['k_shstand', 'ringsup', 30, 3]
+];
+
+let state, editing = false, viewWeek, lastAction = null, toastTimer, openSet = new Set();
+
+// ---------- storage & migration ----------
+function blank() { return { v: 9, ladders: {}, targets: {}, bench: { pullups: 1 }, weeks: {}, setupDone: false }; }
 function migrate(s) {
-  s.skills = s.skills || {};
-  s.tab = s.tab || 'basics';
-  // v4: the old 5-skill group in Basics moves to the Skills tab; this week's counts come with it
-  if (!s.v4) {
-    const map = { s1: 'k_lsit', s2: 'k_fl', s3: 'k_hs', s4: 'k_ppl', s5: 'k_mu' };
-    Object.values(s.weeks || {}).forEach(wd => Object.entries(map).forEach(([o, n]) => {
-      if (wd[o]) { wd[n] = (wd[n] || 0) + wd[o]; delete wd[o]; }
-    }));
-    s.exercises = s.exercises.filter(e => !(e.id in map));
-    s.groups = s.groups.filter(g => g.id !== 'skills' || s.exercises.some(e => e.group === 'skills'));
-    s.v4 = true;
-  }
-  // v5: must-do focus list replaces the paused/training toggle
-  if (!s.v5) {
-    MUST.forEach(id => {
-      const st = s.skills[id] = s.skills[id] || { level: 0, target: 3, log: [] };
-      st.must = true; if (st.target === 3) st.target = 4;
-    });
-    Object.values(s.skills).forEach(st => { delete st.active; });
-    s.v5 = true;
-  }
-  // v6: one page. Upper body & core groups are must-do and go first; duplicate basics fold into their skills
-  if (!s.v6) {
-    const dup = { e6: 'k_pike', e14: 'k_hollow' };
-    Object.values(s.weeks || {}).forEach(wd => Object.entries(dup).forEach(([o, n]) => {
-      if (wd[o]) { wd[n] = (wd[n] || 0) + wd[o]; delete wd[o]; }
-    }));
-    s.exercises = s.exercises.filter(e => !(e.id in dup));
-    const order = ['chest', 'back', 'shoulders', 'arms', 'core'];
-    s.groups.forEach(g => { if (order.includes(g.id)) g.must = true; });
-    s.groups.sort((a, b) => (order.includes(b.id) - order.includes(a.id)) || (order.indexOf(a.id) - order.indexOf(b.id)));
-    delete s.tab; s.v6 = true;
-  }
-  // v7: benchmarks for skill gates (starts from his current single strict pull-up)
-  if (!s.v7) { s.bench = s.bench || { pullups: 1 }; s.v7 = true; }
-  return s;
+  if (s.v === 9) return s;
+  // from the earlier exercise/skill versions: carry over levels, must-do picks, bests and logged sets
+  const n = blank();
+  n.bench = Object.assign({ pullups: 1 }, s.bench || {});
+  n.setupDone = !!s.setupDone;
+  (s.groups || []).forEach(g => { if (GROUPS.some(x => x.id === g.id)) n.targets[g.id] = g.target; });
+  Object.entries(s.skills || {}).forEach(([id, st]) => {
+    if (!LAD[id]) return;
+    let level = st.level || 0;
+    if (id === 'k_mu') level = Math.max(0, level - 1);       // strict pull-ups step moved to the Pull-up ladder
+    if (id === 'k_hspu') level = Math.max(0, level - 1);     // pike step moved to the Pike push-up ladder
+    n.ladders[id] = { level: Math.min(level, LAD[id].steps.length - 1), must: st.must ?? LAD[id].must, log: st.log || [] };
+  });
+  const map = { e1: 'l_push', e2: 'l_dip', e3: 'l_pull', e4: 'l_row', e5: 'l_face', e6: 'k_pike', e7: 'l_chin', e8: 'l_squat',
+    e9: 'l_squat', e10: 'l_rdl', e11: 'l_bridge', e12: 'l_calf', e13: 'l_hlr', e14: 'k_hollow', e15: 'l_hang',
+    s1: 'k_lsit', s2: 'k_fl', s3: 'k_hs', s4: 'k_ppl', s5: 'k_mu', k_ppl: 'k_ppl' };
+  Object.entries(s.weeks || {}).forEach(([w, wd]) => {
+    const out = {};
+    Object.entries(wd).forEach(([id, c]) => { const to = LAD[id] ? id : map[id]; if (to && c) out[to] = (out[to] || 0) + c; });
+    n.weeks[w] = out;
+  });
+  n.needStart = true;
+  return n;
 }
 function load() {
-  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.exercises) return migrate(s); } catch (e) {}
-  return migrate({ ...structuredClone(DEFAULT), v4: true });
+  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s) return migrate(s); } catch (e) {}
+  return blank();
 }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
 
-function mondayOf(d) {
-  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-  x.setDate(x.getDate() - ((x.getDay() + 6) % 7));
-  return x;
-}
-const iso = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-const fromIso = s => { const [y,m,d] = s.split('-').map(Number); return new Date(y, m-1, d); };
+// ---------- helpers ----------
+function mondayOf(d) { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; }
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const fromIso = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 const fmt = d => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 const thisWeek = () => iso(mondayOf(new Date()));
-const uid = () => Math.random().toString(36).slice(2, 9);
-const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const weekData = w => state.weeks[w] || {};
+const st = id => state.ladders[id] = state.ladders[id] || { level: LAD[id].start, must: LAD[id].must, log: [] };
+const target = gid => state.targets[gid] ?? GROUPS.find(g => g.id === gid).target;
+const best = b => state.bench[b] || 0;
+const gateMet = id => !GATES[id] || Object.entries(GATES[id].need).every(([b, v]) => best(b) >= v);
+const blocked = (id, lvl) => !!GATES[id] && lvl >= GATES[id].from && !gateMet(id);
+const visible = id => !blocked(id, st(id).level);
+const groupTotal = (w, gid) => { const wd = weekData(w); return LADDERS.filter(l => l.group === gid).reduce((a, l) => a + (wd[l.id] || 0), 0); };
+const needs = id => Object.entries(GATES[id].need).filter(([b, v]) => best(b) < v)
+  .map(([b, v]) => `${esc(BN[b][1])} ${best(b)}/${v}${BN[b][2] === 's' ? 's' : ''}`).join(', ');
 
-function weekData(w) { return state.weeks[w] || {}; }
-function groupTotal(w, gid) {
-  const wd = weekData(w);
-  return state.exercises.filter(e => e.group === gid).reduce((a, e) => a + (wd[e.id] || 0), 0)
-    + mustSkills().filter(k => skGroup(k.id) === gid).reduce((a, k) => a + (wd[k.id] || 0), 0);
-}
-const exsOf = g => state.exercises.filter(e => e.group === g.id);
-const exT = e => e.target ?? 4;
-// target, capped progress and "hit" work per exercise for perEx groups, pooled otherwise
-const gTarget = g => g.perEx ? exsOf(g).reduce((a, e) => a + exT(e), 0) : g.target;
-function gDone(w, g) {
-  const wd = weekData(w);
-  return g.perEx ? exsOf(g).reduce((a, e) => a + Math.min(wd[e.id] || 0, exT(e)), 0) : Math.min(groupTotal(w, g.id), g.target);
-}
-function gHit(w, g) {
-  const wd = weekData(w);
-  return g.perEx ? exsOf(g).length > 0 && exsOf(g).every(e => (wd[e.id] || 0) >= exT(e)) : g.target > 0 && groupTotal(w, g.id) >= g.target;
-}
-
-function ask(msg, buttons, text) {
-  // buttons: [{label, cls, fn}] — renders an in-page dialog
-  const m = document.getElementById('modal'), ta = document.getElementById('mText');
-  document.getElementById('mMsg').textContent = msg;
-  ta.classList.toggle('hidden', text === undefined); ta.value = text || '';
-  const wrap = document.getElementById('mBtns'); wrap.innerHTML = '';
-  [...buttons, { label: 'Cancel' }].forEach(b => {
-    const el = document.createElement('button'); el.textContent = b.label; if (b.cls) el.className = b.cls;
-    el.onclick = () => { if (b.fn && b.fn(ta.value) === false) return; m.classList.add('hidden'); };
-    wrap.appendChild(el);
-  });
-  if (!buttons.length) wrap.lastChild.textContent = 'OK';
-  m.classList.remove('hidden');
-}
-
-function sk(id) {
-  return state.skills[id] = state.skills[id] || { level: 0, target: 3, log: [] };
-}
-const nameOf = id => (state.exercises.find(e => e.id === id) || ALL_SKILLS.find(k => k.id === id) || { name: 'Set' }).name;
-
-// Upper-body / aesthetic focus for the wedding: these are the "must do" skills
-// Benchmarks: your current best on key strength tests. Gates check these.
-const BENCH = [
-  ['pullups', 'Strict pull-ups', 'reps', 1], ['ctb', 'Chest-to-bar pull-ups', 'reps', 1], ['dips', 'Dips', 'reps', 1],
-  ['pushups', 'Push-ups', 'reps', 1], ['epike', 'Feet-elevated pike push-ups', 'reps', 1], ['pppu', 'Pseudo planche push-ups', 'reps', 1],
-  ['squats', 'Deep bodyweight squats', 'reps', 1], ['hhang', 'Hollow body hang', 's', 5], ['german', 'German hang', 's', 5],
-  ['cwhs', 'Chest-to-wall handstand', 's', 5], ['lean', 'Deep planche lean', 's', 5], ['safrog', 'Straight-arm frog stand', 's', 5],
-  ['frog', 'Frog stand', 's', 5], ['support', 'Parallette support hold', 's', 5], ['ringsup', 'Ring support hold', 's', 5],
-  ['lsit', 'Full L-sit', 's', 5]
-];
-const BNAME = Object.fromEntries(BENCH.map(b => [b[0], b]));
-// Gates: from = first level that needs the benchmarks (0 = whole skill locked)
-const GATES = {
-  k_mu:       { from: 3, need: { pullups: 8, ctb: 3, dips: 10 } },
-  k_fl:       { from: 1, need: { pullups: 8, hhang: 30 } },
-  k_bl:       { from: 0, need: { german: 30 } },
-  k_hs:       { from: 3, need: { cwhs: 60 } },
-  k_hspu:     { from: 1, need: { cwhs: 45, epike: 12, dips: 10 } },
-  k_pppu:     { from: 1, need: { pushups: 20 } },
-  k_tplanche: { from: 0, need: { lean: 30, pppu: 10, safrog: 30 } },
-  k_archer:   { from: 1, need: { pushups: 20 } },
-  k_lsit:     { from: 2, need: { support: 30 } },
-  k_straddle: { from: 3, need: { lsit: 10 } },
-  k_elbow:    { from: 0, need: { frog: 30 } },
-  k_shstand:  { from: 3, need: { ringsup: 30 } },
-  k_pistol:   { from: 2, need: { squats: 20 } }
-};
-const bestOf = id => (state.bench || {})[id] || 0;
-const gateMet = id => !GATES[id] || Object.entries(GATES[id].need).every(([b, v]) => bestOf(b) >= v);
-// a level is blocked if it's at/after the gate and the gate isn't met
-const blocked = (id, lvl) => GATES[id] && lvl >= GATES[id].from && !gateMet(id);
-const needText = id => Object.entries(GATES[id].need).map(([b, v]) => {
-  const ok = bestOf(b) >= v, u = BNAME[b][2] === 's' ? 's' : '';
-  return `<span class="${ok ? 'ok' : 'no'}">${esc(BNAME[b][1])} ${bestOf(b)}${u}/${v}${u}</span>`;
-}).join(' · ');
-
-// Starting levels from benchmarks: [skill, bench, minimum, level index to start at]
-const START = [
-  ['k_pppu', 'pushups', 20, 1], ['k_archer', 'pushups', 20, 1],
-  ['k_pike', 'pushups', 15, 1], ['k_pike', 'epike', 8, 3], ['k_pike', 'epike', 12, 4],
-  ['k_mu', 'pullups', 5, 1], ['k_mu', 'ctb', 3, 2], ['k_mu', 'dips', 8, 3],
-  ['k_fl', 'hhang', 30, 1], ['k_hhang', 'hhang', 20, 2], ['k_hhang', 'hhang', 30, 3],
-  ['k_lsit', 'support', 30, 2], ['k_lsit', 'lsit', 10, 5], ['k_straddle', 'lsit', 10, 3],
-  ['k_hs', 'cwhs', 30, 1], ['k_hs', 'cwhs', 45, 2], ['k_hs', 'cwhs', 60, 3],
-  ['k_hspu', 'dips', 10, 1], ['k_frog', 'frog', 10, 2], ['k_frog', 'frog', 30, 3], ['k_elbow', 'frog', 30, 0],
-  ['k_ppl', 'lean', 20, 3], ['k_tplanche', 'safrog', 10, 1], ['k_pppu', 'pppu', 8, 2], ['k_pppu', 'pppu', 10, 3],
-  ['k_german', 'german', 20, 2], ['k_german', 'german', 30, 3], ['k_bl', 'german', 30, 1],
-  ['k_pistol', 'squats', 20, 2], ['k_shstand', 'ringsup', 30, 3]
-];
-const HOWTO = { pullups: 'Dead hang, chin over bar, no kipping', ctb: 'Chest touches the bar', dips: 'Parallettes or bar, shoulders below elbows',
-  pushups: 'Chest to floor, full lockout', epike: 'Feet on a chair, head to floor', pppu: 'Hands by waist, leaning forward',
-  squats: 'Hips below knees, heels down', hhang: 'Hanging, lower back rounded, legs straight', german: 'Rings or bar, hanging behind you',
-  cwhs: 'Facing the wall, body straight', lean: 'Shoulders well past hands, straight arms', safrog: 'Knees on elbows, arms locked',
-  frog: 'Knees on bent elbows, toes off', support: 'Arms locked, shoulders down', ringsup: 'Rings turned out, arms locked', lsit: 'Legs straight, parallel to floor' };
-
-function openSetup() {
-  document.getElementById('setupRows').innerHTML = `<section class="group">${BENCH.map(([id, name, unit]) => `<div class="ex">
-    <div class="name">${esc(name)}<small>${esc(HOWTO[id])}</small></div>
-    <label class="bval"><input type="number" min="0" inputmode="numeric" data-sb="${id}" value="${bestOf(id)}" aria-label="${esc(name)}"><span class="u">${unit === 's' ? 'sec' : 'reps'}</span></label></div>`).join('')}</section>`;
-  document.getElementById('setup').classList.remove('hidden'); scrollTo(0, 0);
-}
 function applyStart() {
-  // raise (never lower) each skill to the level your bests justify, stopping before any locked level
   let moved = 0;
   START.forEach(([id, b, min, lvl]) => {
-    const st = sk(id); if (bestOf(b) < min || st.level >= lvl) return;
-    let L = lvl; while (L > 0 && blocked(id, L)) L--;
-    if (L > st.level) { st.level = L; st.log.push({ level: L, date: iso(new Date()) }); moved++; }
+    const s = st(id); if (best(b) < min || s.level >= lvl) return;
+    let to = lvl; while (to > 0 && blocked(id, to)) to--;
+    if (to > s.level) { s.level = to; s.log.push({ level: to, date: iso(new Date()) }); moved++; }
   });
   return moved;
 }
-document.getElementById('setupSave').onclick = () => {
-  state.bench = state.bench || {};
-  document.querySelectorAll('[data-sb]').forEach(i => state.bench[i.dataset.sb] = Math.max(0, parseInt(i.value) || 0));
-  const before = ALL_SKILLS.filter(k => !blocked(k.id, sk(k.id).level)).length;
-  const moved = applyStart(); state.setupDone = true; save();
-  document.getElementById('setup').classList.add('hidden'); editing = false; render(); scrollTo(0, 0);
-  const now = ALL_SKILLS.filter(k => !blocked(k.id, sk(k.id).level)).length;
-  showToast(`${moved} skill${moved === 1 ? '' : 's'} levelled · ${now} of ${ALL_SKILLS.length} skills available`);
-};
-document.getElementById('setupCancel').onclick = () => { state.setupDone = true; save(); document.getElementById('setup').classList.add('hidden'); };
-document.getElementById('retest').onclick = openSetup;
 
-const MUST = ['k_pppu', 'k_archer', 'k_pike', 'k_mu', 'k_fl', 'k_lsit', 'k_hollow'];
-
-function skRow(k, wd, focus) {
-  const st = sk(k.id), n = wd[k.id] || 0, t = st.target, last = k.steps.length - 1, step = k.steps[st.level];
-  const pc = t ? Math.min(100, n / t * 100) : 0, c = n > t ? 'over' : n >= t && t ? 'done' : '';
-  const since = st.log.length ? ` · since ${fmt(fromIso(st.log[st.log.length - 1].date))}` : '';
-  const locked = blocked(k.id, st.level);               // can't train this level yet
-  const nextLocked = !locked && st.level < last && blocked(k.id, st.level + 1);
-  if (locked) return '';
-  const gate = nextLocked ? `<div class="gate"><b>Next level unlocks at</b> ${needText(k.id)}</div>` : '';
-  return `<div class="sk ${locked ? 'locked' : ''}"><div class="ex">
-    <div class="name">${esc(k.name)}
-      <small><span class="lvl ${locked ? 'lock' : st.level === last ? 'max' : ''}">L${st.level + 1}/${last + 1}</span>${esc(step[0])} · <span class="goal">${esc(step[1])}</span></small>
-      ${focus && !locked ? `<div class="bar ${c}" style="height:5px;margin-top:6px"><i style="width:${pc}%"></i></div>` : ''}</div>
-    ${locked ? '' : `<button class="minus" data-dec="${k.id}" ${n ? '' : 'disabled'} aria-label="Remove a set">−</button>
-    <div class="n ${n ? '' : 'zero'}">${n}</div>
-    <button class="plus" data-inc="${k.id}" aria-label="Add a set">+</button>`}</div>
-    <details data-open="${k.id}"${openSk.has(k.id) ? ' open' : ''}><summary>${focus && !locked ? `${n} / ${t} sets this week · ` : ''}progression${since}</summary>
-      <ol class="ladder">${k.steps.map((p, i) => `<li class="${i < st.level ? 'done' : i === st.level ? 'cur' : ''}">
-        <b>${i < st.level ? '✓' : 'L' + (i + 1)}</b><span>${esc(p[0])}${blocked(k.id, i) ? ' <i class="lk">locked</i>' : ''}</span><em>${esc(p[1])}</em></li>`).join('')}</ol>
-      ${gate}
-      <div class="lvbtns"><button data-lvdown="${k.id}" ${st.level ? '' : 'disabled'}>← Back a level</button>
-        <button class="primary" data-lvup="${k.id}" ${st.level < last && !locked && !nextLocked ? '' : 'disabled'}>${
-          st.level >= last ? 'Mastered' : nextLocked ? 'Locked — retest when stronger' : 'Hit the goal → level up'}</button></div>
-    </details></div>`;
-}
-
-function benchHtml() {
-  // only show benchmarks that gate something you haven't unlocked yet first, then the rest
-  const pending = new Set(Object.keys(GATES).filter(id => !gateMet(id))
-    .flatMap(id => Object.entries(GATES[id].need).filter(([b, v]) => bestOf(b) < v).map(([b]) => b)));
-  const rows = [...BENCH].sort((x, y) => pending.has(y[0]) - pending.has(x[0])).map(([id, name, unit, step]) => {
-    const users = Object.keys(GATES).filter(g => GATES[g].need[id] != null);
-    const goal = Math.max(...users.map(g => GATES[g].need[id]));
-    return `<div class="ex bench">
-      <div class="name">${esc(name)}<small>For ${users.map(g => esc(ALL_SKILLS.find(k => k.id === g).name)).join(', ')} · goal ${goal}${unit === 's' ? 's' : ''}</small></div>
-      <button class="minus" data-bdec="${id}" ${bestOf(id) ? '' : 'disabled'} aria-label="Lower best">−</button>
-      <label class="bval ${bestOf(id) >= goal ? 'met' : ''}"><input type="number" min="0" inputmode="numeric" data-bset="${id}" value="${bestOf(id)}" aria-label="${esc(name)} best"><span class="u">${unit === 's' ? 's' : ''}</span></label>
-      <button class="minus" data-binc="${id}" aria-label="Raise best">+${step > 1 ? step : ''}</button></div>`;
-  }).join('');
-  const unlocked = Object.keys(GATES).filter(gateMet).length;
-  return `<details class="extras benchbox" data-open="_bench"${openSk.has('_bench') ? ' open' : ''}>
-    <summary><span>Benchmarks — your current bests</span><span>${unlocked}/${Object.keys(GATES).length} gates open</span></summary>
-    <section class="group"><div class="ghead"><small style="color:var(--dim)">Test yourself now and then and update these. Gated skills and levels unlock automatically.</small></div>${rows}</section>
-  </details>`;
-}
-
-// Which muscle group a skill's sets count towards
-const SKILL_GROUP = { k_hollow: 'core', k_hhang: 'core', k_compact: 'core', k_lsit: 'core', k_straddle: 'core', k_elbow: 'core',
-  k_frog: 'shoulders', k_shstand: 'shoulders', k_hs: 'shoulders', k_hspu: 'shoulders', k_ppl: 'shoulders', k_tplanche: 'shoulders',
-  k_pike: 'shoulders', k_german: 'shoulders', k_butcher: 'shoulders', k_pppu: 'chest', k_archer: 'chest',
-  k_fl: 'back', k_bl: 'back', k_mu: 'back', k_pistol: 'quads', k_rnordic: 'quads' };
-const skGroup = id => sk(id).group || SKILL_GROUP[id];
-const mustSkills = () => ALL_SKILLS.filter(k => sk(k.id).must);
-
-function groupCard(g, w, wd) {
-  const skills = mustSkills().filter(k => skGroup(k.id) === g.id);
-  const exs = state.exercises.filter(e => e.group === g.id);
-  if (!skills.length && !exs.length) return '';
-  const tot = groupTotal(w, g.id), p = g.target ? Math.min(100, tot / g.target * 100) : 0;
-  const cls = tot > g.target ? 'over' : tot >= g.target && g.target ? 'done' : '';
-  return `<section class="group ${g.must ? 'focus' : ''}"><div class="ghead">
-      <div class="row"><h2>${esc(g.name)}</h2><span class="count ${tot >= g.target && g.target ? 'done' : ''}">${tot} / ${g.target}</span></div>
-      <div class="bar ${cls}"><i style="width:${p}%"></i></div></div>
-    ${skills.map(k => skRow(k, wd, true)).join('')}
-    ${exs.map(e => { const n = wd[e.id] || 0; return `<div class="ex">
-      <div class="name">${esc(e.name)}</div>
-      <button class="minus" data-dec="${e.id}" ${n ? '' : 'disabled'} aria-label="Remove a set">−</button>
+// ---------- rendering ----------
+function ladderCard(l, wd) {
+  const s = st(l.id), n = wd[l.id] || 0, last = l.steps.length - 1, [ex, goal] = l.steps[s.level];
+  const nextBlocked = s.level < last && blocked(l.id, s.level + 1);
+  const open = openSet.has(l.id);
+  return `<div class="lad">
+    <div class="top">
+      <div class="name"><div class="cur">${esc(ex)}</div>
+        <span class="sub">Goal <b>${esc(goal)}</b> · ${esc(l.name)} ladder ${s.level + 1}/${last + 1}</span></div>
+      <button class="minus" data-dec="${l.id}" ${n ? '' : 'disabled'} aria-label="Remove a set">−</button>
       <div class="n ${n ? '' : 'zero'}">${n}</div>
-      <button class="plus" data-inc="${e.id}" aria-label="Add a set">+</button></div>`; }).join('')}
-  </section>`;
+      <button class="plus" data-inc="${l.id}" aria-label="Add a set">+</button>
+    </div>
+    <div class="act">
+      ${s.level >= last ? '<span class="needs">Top of the ladder</span>'
+        : nextBlocked ? `<span class="needs"><b>Next level needs</b> ${needs(l.id)}</span>`
+        : `<button class="lvup" data-lvup="${l.id}">Level up</button><span class="needs">next: ${esc(l.steps[s.level + 1][0])}</span>`}
+      <button class="linkbtn" data-view="${l.id}">${open ? 'Hide ladder' : 'Ladder'}</button>
+    </div>
+    ${open ? `<ol class="ladder">${l.steps.map((p, i) => `<li class="${i < s.level ? 'done' : i === s.level ? 'cur' : ''}">
+      <b>${i < s.level ? '✓' : i + 1}</b><span>${esc(p[0])}${blocked(l.id, i) ? ' <i class="lk">locked</i>' : ''}</span><em>${esc(p[1])}</em></li>`).join('')}</ol>
+      ${s.level ? `<button class="linkbtn" data-lvdown="${l.id}">Drop back a level</button>` : ''}` : ''}
+  </div>`;
+}
+
+function groupSection(g, w, wd, ladders, showBar) {
+  if (!ladders.length) return '';
+  const tot = groupTotal(w, g.id), t = target(g.id), p = t ? Math.min(100, tot / t * 100) : 0;
+  const cls = tot > t ? 'over' : tot >= t && t ? 'done' : '';
+  return `<section class="group ${showBar && g.upper ? 'focus' : ''}"><div class="ghead">
+      <div class="row" ${showBar ? '' : 'style="margin:0"'}><h2>${esc(g.name)}</h2>${showBar ? `<span class="count ${tot >= t && t ? 'done' : ''}">${tot} / ${t}</span>` : ''}</div>
+      ${showBar ? `<div class="bar ${cls}"><i style="width:${p}%"></i></div>` : ''}</div>
+    ${ladders.map(l => ladderCard(l, wd)).join('')}</section>`;
 }
 
 function editHtml() {
-  const groupOpts = gid => state.groups.map(g => `<option value="${g.id}"${g.id === gid ? ' selected' : ''}>${esc(g.name)}</option>`).join('');
-  const groups = state.groups.map(g => { const exs = state.exercises.filter(e => e.group === g.id); return `<section class="group ${g.must ? 'focus' : ''}"><div class="ghead">
-      <div class="row" style="gap:8px"><input data-gname="${g.id}" value="${esc(g.name)}">
-      <button class="icon del" data-gdel="${g.id}" aria-label="Delete group">✕</button></div>
-      <div class="target-row">Weekly target <input type="number" min="0" inputmode="numeric" data-gtarget="${g.id}" value="${g.target}"> sets
-        <label style="margin-left:auto;display:flex;gap:6px;align-items:center"><input type="checkbox" data-gmust="${g.id}" ${g.must ? 'checked' : ''} style="width:auto"> Must do</label></div>
-    </div>
-    ${exs.map(e => `<div class="edit-ex">
-      <input data-ename="${e.id}" value="${esc(e.name)}">
-      <select data-egroup="${e.id}">${groupOpts(e.group)}</select>
-      <button class="icon del" data-edel="${e.id}" aria-label="Delete exercise">✕</button></div>`).join('')}
-  </section>`; }).join('');
-  const skills = TREE.map(f => `<section class="group"><div class="ghead"><h2>${esc(f.fam)}</h2></div>
-    ${f.skills.map(k => { const st = sk(k.id); return `<div class="edit-sk">
-      <span>${esc(k.name)}${blocked(k.id, st.level) ? ' <i class="lk">locked</i>' : ''}</span>
-      <input type="number" min="0" inputmode="numeric" data-ktarget="${k.id}" value="${st.target}" aria-label="Weekly sets" style="width:100%">
-      <label><input type="checkbox" data-kmust="${k.id}" ${st.must ? 'checked' : ''} style="width:auto"> Must do</label>
-      <select data-klevel="${k.id}" aria-label="Current level">${k.steps.map((p, i) =>
-        `<option value="${i}"${i === st.level ? ' selected' : ''}>L${i + 1} · ${esc(p[0])} · ${esc(p[1])}</option>`).join('')}</select>
-      <select data-kgroup="${k.id}" aria-label="Counts towards">${groupOpts(skGroup(k.id))}</select>
-    </div>`; }).join('')}</section>`).join('');
-  return `<h3 class="sechead">Muscle groups & exercises</h3><p class="note">Tick Must do on the groups you're focusing on — they go to the top.</p>${groups}
-    <h3 class="sechead">Skills</h3><p class="note">Must-do skills sit inside their muscle group and count towards its target. The rest wait under "If you've got energy".</p>${skills}`;
+  return `<p class="note" style="margin-top:14px">Tick <b>Must do</b> to move a ladder to the top. Weekly targets are sets per muscle group, counting every ladder in it.</p>` +
+    GROUPS.map(g => `<section class="group"><div class="ghead"><div class="row"><h2>${esc(g.name)}</h2></div>
+      <div class="target-row">Weekly target <input type="number" min="0" inputmode="numeric" data-gtarget="${g.id}" value="${target(g.id)}"> sets</div></div>
+      ${LADDERS.filter(l => l.group === g.id).map(l => { const s = st(l.id); return `<div class="edit-sk">
+        <span>${esc(l.name)}${visible(l.id) ? '' : ' <i class="lk">locked</i>'}</span><span></span>
+        <label><input type="checkbox" data-must="${l.id}" ${s.must ? 'checked' : ''} style="width:auto"> Must do</label>
+        <select data-level="${l.id}" aria-label="Current level">${l.steps.map((p, i) =>
+          `<option value="${i}"${i === s.level ? ' selected' : ''}>${i + 1}. ${esc(p[0])} · ${esc(p[1])}</option>`).join('')}</select>
+      </div>`; }).join('')}</section>`).join('');
 }
 
 function render() {
@@ -598,131 +469,95 @@ function render() {
   document.getElementById('editTools').classList.toggle('hidden', !editing);
   document.getElementById('editBtn').textContent = editing ? 'Done' : 'Edit';
   document.getElementById('editBtn').classList.toggle('primary', editing);
-  document.getElementById('hint').textContent = 'Tap + after each set. Open a skill to see its ladder and level up. Weeks run Monday to Sunday.';
 
-  const wd = weekData(w), must = state.groups.filter(g => g.must), rest = state.groups.filter(g => !g.must);
-  let done = 0, target = 0;
-  must.forEach(g => { done += Math.min(groupTotal(w, g.id), g.target); target += g.target; });
-  const restSets = rest.reduce((a, g) => a + groupTotal(w, g.id), 0)
-    + ALL_SKILLS.filter(k => !sk(k.id).must).reduce((a, k) => a + (wd[k.id] || 0), 0);
-  const pct = target ? Math.round(done / target * 100) : 0;
+  const wd = weekData(w);
+  const mustOf = g => LADDERS.filter(l => l.group === g.id && st(l.id).must && visible(l.id));
+  const niceOf = g => LADDERS.filter(l => l.group === g.id && !st(l.id).must && visible(l.id));
+  const mustGroups = GROUPS.filter(g => mustOf(g).length);
+  let done = 0, tgt = 0;
+  mustGroups.forEach(g => { done += Math.min(groupTotal(w, g.id), target(g.id)); tgt += target(g.id); });
+  const extra = GROUPS.filter(g => !mustOf(g).length).reduce((a, g) => a + groupTotal(w, g.id), 0)
+    + LADDERS.filter(l => !st(l.id).must && mustOf(GROUPS.find(g => g.id === l.group)).length).reduce((a, l) => a + (wd[l.id] || 0), 0);
+  const pct = tgt ? Math.round(done / tgt * 100) : 0;
   document.querySelector('#totBar i').style.width = pct + '%';
-  document.getElementById('totText').textContent = `Must do: ${done}/${target} sets` + (restSets ? ` · +${restSets} extra` : '');
+  document.getElementById('totText').textContent = `Must do: ${done}/${tgt} sets` + (extra ? ` · +${extra} nice to have` : '');
   document.getElementById('totPct').textContent = `${pct}%`;
 
   if (editing) { document.getElementById('groups').innerHTML = editHtml(); renderHistory(); return; }
 
-  const hiddenN = ALL_SKILLS.filter(k => blocked(k.id, sk(k.id).level)).length;
-  const extraSkills = TREE.map(f => {
-    const ks = f.skills.filter(k => !sk(k.id).must && !blocked(k.id, sk(k.id).level));
-    return ks.length ? `<section class="group"><div class="ghead"><h2>${esc(f.fam)} skills</h2></div>${ks.map(k => skRow(k, wd, false)).join('')}</section>` : '';
-  }).join('');
+  const hidden = LADDERS.filter(l => !visible(l.id)).length;
   document.getElementById('groups').innerHTML =
-    `<h3 class="sechead">Must do</h3>` + must.map(g => groupCard(g, w, wd)).join('') +
-    `<details class="extras" data-open="_extras"${openSk.has('_extras') ? ' open' : ''}>
-      <summary><span>If you've got energy</span><span>${restSets ? `${restSets} sets` : 'legs, grip & other skills'}</span></summary>
-      ${rest.map(g => groupCard(g, w, wd)).join('')}${extraSkills}
-      ${hiddenN ? `<p class="note" style="text-align:center;margin-top:12px">${hiddenN} more skill${hiddenN === 1 ? '' : 's'} appear as you get stronger. Retest from Edit.</p>` : ''}</details>`;
+    `<h3 class="sechead">Must do</h3>` + GROUPS.map(g => groupSection(g, w, wd, mustOf(g), true)).join('') +
+    `<h3 class="sechead nicehead">Nice to have</h3>` +
+    GROUPS.map(g => groupSection(g, w, wd, niceOf(g), !mustOf(g).length)).join('') +
+    (hidden ? `<p class="note" style="text-align:center;margin-top:12px">${hidden} more ladder${hidden === 1 ? '' : 's'} appear as you get stronger. Retest from Edit.</p>` : '');
   renderHistory();
 }
 
 function renderHistory() {
-  const weeks = Object.keys(state.weeks).filter(k => k !== viewWeek &&
-    Object.values(state.weeks[k]).some(v => v > 0)).sort().reverse().slice(0, 8);
+  const weeks = Object.keys(state.weeks).filter(k => k !== viewWeek && Object.values(state.weeks[k]).some(v => v > 0)).sort().reverse().slice(0, 8);
   const el = document.getElementById('history');
   if (!weeks.length || editing) { el.classList.add('hidden'); return; }
   el.classList.remove('hidden');
-  const target = state.groups.filter(g => g.must).reduce((a, g) => a + g.target, 0);
+  const up = GROUPS.filter(g => g.upper);
   el.innerHTML = '<h2>Recent weeks</h2>' + weeks.map(k => {
-    const mg = state.groups.filter(g => g.must);
-    const total = mg.reduce((a, g) => a + Math.min(groupTotal(k, g.id), g.target), 0);
-    const hit = mg.filter(g => g.target && groupTotal(k, g.id) >= g.target).length;
-    return `<div class="hrow" data-goto="${k}" style="cursor:pointer"><span>w/c ${fmt(fromIso(k))}</span>
-      <span>must do ${total}/${target} · ${hit}/${state.groups.filter(g => g.must).length} groups hit</span></div>`;
+    const total = up.reduce((a, g) => a + Math.min(groupTotal(k, g.id), target(g.id)), 0), t = up.reduce((a, g) => a + target(g.id), 0);
+    const all = GROUPS.reduce((a, g) => a + groupTotal(k, g.id), 0);
+    return `<div class="hrow" data-goto="${k}" style="cursor:pointer"><span>w/c ${fmt(fromIso(k))}</span><span>upper & core ${total}/${t} · ${all} sets total</span></div>`;
   }).join('');
 }
 
-function bump(id, d) {
-  const w = viewWeek;
-  state.weeks[w] = state.weeks[w] || {};
-  const cur = state.weeks[w][id] || 0, next = Math.max(0, cur + d);
-  if (next === cur) return;
-  state.weeks[w][id] = next;
-  save(); render();
-  if (d > 0) {
-    const b = document.querySelector(`[data-inc="${id}"]`);
-    if (b) b.classList.add('pop');
-    if (navigator.vibrate) navigator.vibrate(15);
-    lastAction = { w, id, prev: cur };
-    showToast(`${nameOf(id)} · set ${next}`, true);
-  }
+// ---------- actions ----------
+function ask(msg, buttons, text) {
+  const m = document.getElementById('modal'), ta = document.getElementById('mText');
+  document.getElementById('mMsg').textContent = msg;
+  ta.classList.toggle('hidden', text === undefined); ta.value = text || '';
+  const wrap = document.getElementById('mBtns'); wrap.innerHTML = '';
+  [...buttons, { label: 'Cancel' }].forEach(b => {
+    const el = document.createElement('button'); el.textContent = b.label; if (b.cls) el.className = b.cls;
+    el.onclick = () => { if (b.fn && b.fn(ta.value) === false) return; m.classList.add('hidden'); };
+    wrap.appendChild(el);
+  });
+  m.classList.remove('hidden');
 }
-
 function showToast(msg, undo = false) {
   document.getElementById('toastMsg').textContent = msg;
   document.getElementById('undoBtn').classList.toggle('hidden', !undo);
   const t = document.getElementById('toast'); t.classList.add('show');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2500);
 }
+function bump(id, d) {
+  const w = viewWeek; state.weeks[w] = state.weeks[w] || {};
+  const cur = state.weeks[w][id] || 0, next = Math.max(0, cur + d);
+  if (next === cur) return;
+  state.weeks[w][id] = next; save(); render();
+  if (d > 0) {
+    if (navigator.vibrate) navigator.vibrate(15);
+    lastAction = { w, id, prev: cur };
+    showToast(`${LAD[id].steps[st(id).level][0]} · set ${next}`, true);
+  }
+}
+function setLevel(id, lvl) { const s = st(id); s.level = lvl; s.log.push({ level: lvl, date: iso(new Date()) }); save(); render(); }
 
 document.addEventListener('click', ev => {
   const t = ev.target.closest('button, .hrow'); if (!t) return;
   const ds = t.dataset;
-  if (ds.binc || ds.bdec) {
-    const id = ds.binc || ds.bdec, step = BNAME[id][3];
-    state.bench = state.bench || {};
-    const before = Object.keys(GATES).filter(gateMet);
-    state.bench[id] = Math.max(0, bestOf(id) + (ds.binc ? step : -step));
-    const opened = Object.keys(GATES).filter(g => gateMet(g) && !before.includes(g));
-    save(); render();
-    if (opened.length) showToast(`Unlocked: ${opened.map(g => ALL_SKILLS.find(k => k.id === g).name).join(', ')}`);
-    return;
-  }
-  if (ds.lvup) {
-    const k = ALL_SKILLS.find(x => x.id === ds.lvup), st = sk(k.id), nx = k.steps[st.level + 1];
-    if (blocked(k.id, st.level + 1)) return;
-    return ask(`Hit ${k.steps[st.level][1]} on ${k.steps[st.level][0]}? You'll move up to ${nx[0]} (${nx[1]}).`, [{ label: 'Level up', cls: 'primary', fn: () => {
-      st.level++; st.log.push({ level: st.level, date: iso(new Date()) }); save(); render(); showToast(`${k.name} → L${st.level + 1}`);
-    } }]);
-  }
-  if (ds.lvdown) { const st = sk(ds.lvdown); if (st.level) { st.level--; st.log.push({ level: st.level, date: iso(new Date()) }); save(); render(); } return; }
   if (ds.inc) bump(ds.inc, 1);
   else if (ds.dec) bump(ds.dec, -1);
-  else if (ds.goto) { viewWeek = ds.goto; render(); scrollTo(0, 0); }
-  else if (ds.edel) {
-    const ex = state.exercises.find(e => e.id === ds.edel);
-    ask(`Delete "${ex.name}"? Its logged sets stop counting.`, [{ label: 'Delete', cls: 'del', fn: () => {
-      state.exercises = state.exercises.filter(e => e.id !== ds.edel); save(); render(); } }]);
-  } else if (ds.gdel) {
-    const g = state.groups.find(x => x.id === ds.gdel);
-    const n = state.exercises.filter(e => e.group === g.id).length;
-    if (n) return ask(`Move or delete the ${n} exercise(s) in ${g.name} first.`, []);
-    ask(`Delete "${g.name}"?`, [{ label: 'Delete', cls: 'del', fn: () => {
-      state.groups = state.groups.filter(x => x.id !== ds.gdel); save(); render(); } }]);
+  else if (ds.view) { openSet.has(ds.view) ? openSet.delete(ds.view) : openSet.add(ds.view); render(); }
+  else if (ds.lvup) {
+    const l = LAD[ds.lvup], s = st(l.id), [ex, goal] = l.steps[s.level], nx = l.steps[s.level + 1];
+    ask(`Hit ${goal} on ${ex}? Next up: ${nx[0]}, goal ${nx[1]}.`, [{ label: 'Level up', cls: 'primary', fn: () => {
+      setLevel(l.id, s.level + 1); showToast(`${l.name}: now ${nx[0]}`); } }]);
   }
+  else if (ds.lvdown) { const s = st(ds.lvdown); if (s.level) setLevel(ds.lvdown, s.level - 1); }
+  else if (ds.goto) { viewWeek = ds.goto; render(); scrollTo(0, 0); }
 });
-
 document.addEventListener('change', ev => {
   const t = ev.target, ds = t.dataset;
-  if (ds.ename) { state.exercises.find(e => e.id === ds.ename).name = t.value.trim() || 'Exercise'; }
-  else if (ds.egroup) { state.exercises.find(e => e.id === ds.egroup).group = t.value; save(); render(); return; }
-  else if (ds.gname) { state.groups.find(g => g.id === ds.gname).name = t.value.trim() || 'Group'; }
-  else if (ds.bset) {
-    const before = Object.keys(GATES).filter(gateMet);
-    state.bench = state.bench || {}; state.bench[ds.bset] = Math.max(0, parseInt(t.value) || 0);
-    const opened = Object.keys(GATES).filter(g => gateMet(g) && !before.includes(g));
-    save(); render();
-    if (opened.length) showToast(`Unlocked: ${opened.map(g => ALL_SKILLS.find(k => k.id === g).name).join(', ')}`);
-    return;
-  }
-  else if (ds.ktarget) { sk(ds.ktarget).target = Math.max(0, parseInt(t.value) || 0); }
-  else if (ds.kmust) { sk(ds.kmust).must = t.checked; }
-  else if (ds.kgroup) { sk(ds.kgroup).group = t.value; }
-  else if (ds.gmust) { reorder(state.groups.find(g => g.id === ds.gmust), t.checked); save(); render(); return; }
-  else if (ds.klevel) { const st = sk(ds.klevel); st.level = +t.value; st.log.push({ level: st.level, date: iso(new Date()) }); }
-  else if (ds.etarget) { state.exercises.find(e => e.id === ds.etarget).target = Math.max(0, parseInt(t.value) || 0); }
-  else if (ds.gper) { state.groups.find(g => g.id === ds.gper).perEx = t.checked; save(); render(); return; }
-  else if (ds.gtarget) { state.groups.find(g => g.id === ds.gtarget).target = Math.max(0, parseInt(t.value) || 0); }
+  if (ds.gtarget) state.targets[ds.gtarget] = Math.max(0, parseInt(t.value) || 0);
+  else if (ds.must) st(ds.must).must = t.checked;
+  else if (ds.level) { setLevel(ds.level, +t.value); return; }
   else return;
   save();
 });
@@ -735,58 +570,53 @@ document.getElementById('undoBtn').onclick = () => {
   state.weeks[lastAction.w][lastAction.id] = lastAction.prev; lastAction = null;
   save(); render(); document.getElementById('toast').classList.remove('show');
 };
-document.getElementById('addEx').onclick = () => {
-  state.exercises.push({ id: uid(), name: 'New exercise', group: state.groups[0]?.id }); save(); render();
-  const inputs = document.querySelectorAll('[data-ename]'); const last = [...inputs].pop(); last && last.select();
-};
-document.getElementById('addGroup').onclick = () => {
-  state.groups.push({ id: uid(), name: 'New group', target: 8 }); save(); render();
-  const last = [...document.querySelectorAll('[data-gname]')].pop(); if (last) { last.scrollIntoView({ block: 'center' }); last.select(); }
-};
-document.getElementById('resetWk').onclick = () => {
+document.getElementById('resetWk').onclick = () =>
   ask('Clear every set logged for this week?', [{ label: 'Clear', cls: 'del', fn: () => { delete state.weeks[viewWeek]; save(); render(); } }]);
+
+// strength check
+function openSetup() {
+  document.getElementById('setupRows').innerHTML = `<section class="group">${BENCH.map(([id, name, unit, how]) => `<div class="ex">
+    <div class="name">${esc(name)}<small>${esc(how)}</small></div>
+    <label class="bval"><input type="number" min="0" inputmode="numeric" data-sb="${id}" value="${best(id)}" aria-label="${esc(name)}"><span class="u">${unit === 's' ? 'sec' : 'reps'}</span></label></div>`).join('')}</section>`;
+  document.getElementById('setup').classList.remove('hidden'); scrollTo(0, 0);
+}
+document.getElementById('setupSave').onclick = () => {
+  document.querySelectorAll('[data-sb]').forEach(i => state.bench[i.dataset.sb] = Math.max(0, parseInt(i.value) || 0));
+  const moved = applyStart(); state.setupDone = true; save();
+  document.getElementById('setup').classList.add('hidden'); editing = false; render(); scrollTo(0, 0);
+  showToast(`${moved} ladder${moved === 1 ? '' : 's'} moved up · ${LADDERS.filter(l => visible(l.id)).length} of ${LADDERS.length} available`);
 };
+document.getElementById('setupCancel').onclick = () => { state.setupDone = true; save(); document.getElementById('setup').classList.add('hidden'); };
+document.getElementById('retest').onclick = openSetup;
+
+// backup
 document.getElementById('exportBtn').onclick = () => {
   const json = JSON.stringify(state);
-  ask('Your backup. Copy it and keep it somewhere safe (Notes, email to yourself).', [
-    { label: 'Download', fn: () => {
-      try { const blob = new Blob([json], { type: 'application/json' }); const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob); a.download = `set-tracker-${thisWeek()}.json`; a.click(); } catch (e) {}
-      return false; } },
-    { label: 'Copy', cls: 'primary', fn: () => {
-      navigator.clipboard.writeText(json).then(() => showToast('Backup copied'), () => showToast('Select the text and copy it'));
-    } }
+  ask('Your backup. Copy it and keep it somewhere safe.', [
+    { label: 'Download', fn: () => { try { const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' })); a.download = `set-tracker-${thisWeek()}.json`; a.click(); } catch (e) {} return false; } },
+    { label: 'Copy', cls: 'primary', fn: () => { navigator.clipboard.writeText(json).then(() => showToast('Backup copied'), () => showToast('Select the text and copy it')); } }
   ], json);
 };
 function importJson(txt) {
-  try { const s = JSON.parse(txt); if (!s.exercises || !s.groups) throw 0; s.v4 = s.v4 || false; s.v5 = s.v5 || false; s.v6 = s.v6 || false; s.v7 = s.v7 || false; state = migrate(s); state.weeks = state.weeks || {}; save(); render(); showToast('Backup imported'); }
+  try { const s = JSON.parse(txt); if (!s.weeks) throw 0; state = migrate(s); if (state.needStart) { applyStart(); delete state.needStart; }
+    save(); render(); showToast('Backup imported'); }
   catch (e) { showToast("That isn't a Set Tracker backup"); return false; }
 }
 document.getElementById('importBtn').onclick = () => ask('Paste a backup below, or choose a backup file. This replaces what is here now.', [
   { label: 'Choose file', fn: () => { document.getElementById('importFile').click(); } },
   { label: 'Import', cls: 'primary', fn: txt => importJson(txt) }
 ], '');
-document.getElementById('importFile').onchange = async ev => {
-  const f = ev.target.files[0]; if (f) importJson(await f.text()); ev.target.value = '';
-};
+document.getElementById('importFile').onchange = async ev => { const f = ev.target.files[0]; if (f) importJson(await f.text()); ev.target.value = ''; };
 
-document.addEventListener('toggle', ev => {
-  const d = ev.target; if (!d.dataset || !d.dataset.open) return;
-  d.open ? openSk.add(d.dataset.open) : openSk.delete(d.dataset.open);
-}, true);
-
-// must-do groups sit first, in their existing order
-function reorder(g, must) { g.must = must; state.groups = [...state.groups.filter(x => x.must), ...state.groups.filter(x => !x.must)]; }
-
-// roll over to the new week if the app is left open past Monday
-document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && viewWeek < thisWeek()) { viewWeek = thisWeek(); render(); }
-});
+document.addEventListener('visibilitychange', () => { if (!document.hidden && viewWeek < thisWeek()) { viewWeek = thisWeek(); render(); } });
 
 state = load();
+if (state.needStart) { applyStart(); delete state.needStart; save(); }
 viewWeek = thisWeek();
 render();
 if (!state.setupDone) openSetup();
+}
 </script>
 </body>
 </html>
