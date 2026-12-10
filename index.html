@@ -101,6 +101,18 @@
   .lvbtns { display: flex; gap: 8px; }
   .lvbtns button { flex: 1; font-size: 14px; }
   .focus { border-color: #15803d; }
+  .gate { padding: 0 14px 8px; font-size: 12.5px; color: var(--dim); line-height: 1.5; }
+  .gate b { color: var(--warn); font-weight: 600; margin-right: 2px; }
+  .gate .ok { color: var(--accent); } .gate .no { color: var(--text); }
+  .sk.locked .name { opacity: .75; }
+  .lvl.lock { background: var(--warn); }
+  .lk { font-style: normal; font-size: 11px; color: var(--warn); margin-left: 4px; }
+  .bval { display: flex; align-items: baseline; gap: 2px; }
+  .bval input { width: 58px; text-align: center; font-size: 18px; font-weight: 700; padding: 8px 4px; }
+  .bval.met input { color: var(--accent); border-color: #15803d; }
+  .bench .u { font-size: 12px; color: var(--dim); margin-left: 1px; }
+  .bench [data-binc] { color: var(--text); width: 52px; font-size: 16px; }
+  .benchbox { margin-top: 14px; }
   .sechead { font-size: 13px; text-transform: none; color: var(--accent); margin: 18px 2px -4px; font-weight: 700; }
   .note { color: var(--dim); font-size: 13px; margin: 8px 2px 0; }
   .extras .group { margin-top: 10px; }
@@ -323,6 +335,8 @@ function migrate(s) {
     s.groups.sort((a, b) => (order.includes(b.id) - order.includes(a.id)) || (order.indexOf(a.id) - order.indexOf(b.id)));
     delete s.tab; s.v6 = true;
   }
+  // v7: benchmarks for skill gates (starts from his current single strict pull-up)
+  if (!s.v7) { s.bench = s.bench || { pullups: 1 }; s.v7 = true; }
   return s;
 }
 function load() {
@@ -383,25 +397,85 @@ function sk(id) {
 const nameOf = id => (state.exercises.find(e => e.id === id) || ALL_SKILLS.find(k => k.id === id) || { name: 'Set' }).name;
 
 // Upper-body / aesthetic focus for the wedding: these are the "must do" skills
+// Benchmarks: your current best on key strength tests. Gates check these.
+const BENCH = [
+  ['pullups', 'Strict pull-ups', 'reps', 1], ['ctb', 'Chest-to-bar pull-ups', 'reps', 1], ['dips', 'Dips', 'reps', 1],
+  ['pushups', 'Push-ups', 'reps', 1], ['epike', 'Feet-elevated pike push-ups', 'reps', 1], ['pppu', 'Pseudo planche push-ups', 'reps', 1],
+  ['squats', 'Deep bodyweight squats', 'reps', 1], ['hhang', 'Hollow body hang', 's', 5], ['german', 'German hang', 's', 5],
+  ['cwhs', 'Chest-to-wall handstand', 's', 5], ['lean', 'Deep planche lean', 's', 5], ['safrog', 'Straight-arm frog stand', 's', 5],
+  ['frog', 'Frog stand', 's', 5], ['support', 'Parallette support hold', 's', 5], ['ringsup', 'Ring support hold', 's', 5],
+  ['lsit', 'Full L-sit', 's', 5]
+];
+const BNAME = Object.fromEntries(BENCH.map(b => [b[0], b]));
+// Gates: from = first level that needs the benchmarks (0 = whole skill locked)
+const GATES = {
+  k_mu:       { from: 3, need: { pullups: 8, ctb: 3, dips: 10 } },
+  k_fl:       { from: 1, need: { pullups: 8, hhang: 30 } },
+  k_bl:       { from: 0, need: { german: 30 } },
+  k_hs:       { from: 3, need: { cwhs: 60 } },
+  k_hspu:     { from: 1, need: { cwhs: 45, epike: 12, dips: 10 } },
+  k_pppu:     { from: 1, need: { pushups: 20 } },
+  k_tplanche: { from: 0, need: { lean: 30, pppu: 10, safrog: 30 } },
+  k_archer:   { from: 1, need: { pushups: 20 } },
+  k_lsit:     { from: 2, need: { support: 30 } },
+  k_straddle: { from: 3, need: { lsit: 10 } },
+  k_elbow:    { from: 0, need: { frog: 30 } },
+  k_shstand:  { from: 3, need: { ringsup: 30 } },
+  k_pistol:   { from: 2, need: { squats: 20 } }
+};
+const bestOf = id => (state.bench || {})[id] || 0;
+const gateMet = id => !GATES[id] || Object.entries(GATES[id].need).every(([b, v]) => bestOf(b) >= v);
+// a level is blocked if it's at/after the gate and the gate isn't met
+const blocked = (id, lvl) => GATES[id] && lvl >= GATES[id].from && !gateMet(id);
+const needText = id => Object.entries(GATES[id].need).map(([b, v]) => {
+  const ok = bestOf(b) >= v, u = BNAME[b][2] === 's' ? 's' : '';
+  return `<span class="${ok ? 'ok' : 'no'}">${esc(BNAME[b][1])} ${bestOf(b)}${u}/${v}${u}</span>`;
+}).join(' · ');
+
 const MUST = ['k_pppu', 'k_archer', 'k_pike', 'k_mu', 'k_fl', 'k_lsit', 'k_hollow'];
 
 function skRow(k, wd, focus) {
   const st = sk(k.id), n = wd[k.id] || 0, t = st.target, last = k.steps.length - 1, step = k.steps[st.level];
   const pc = t ? Math.min(100, n / t * 100) : 0, c = n > t ? 'over' : n >= t && t ? 'done' : '';
   const since = st.log.length ? ` · since ${fmt(fromIso(st.log[st.log.length - 1].date))}` : '';
-  return `<div class="sk"><div class="ex">
+  const locked = blocked(k.id, st.level);               // can't train this level yet
+  const nextLocked = !locked && st.level < last && blocked(k.id, st.level + 1);
+  const gate = (locked || nextLocked) ? `<div class="gate"><b>${locked ? 'Locked' : `L${GATES[k.id].from + 1} unlocks at`}</b> ${needText(k.id)}</div>` : '';
+  return `<div class="sk ${locked ? 'locked' : ''}"><div class="ex">
     <div class="name">${esc(k.name)}
-      <small><span class="lvl ${st.level === last ? 'max' : ''}">L${st.level + 1}/${last + 1}</span>${esc(step[0])} · <span class="goal">${esc(step[1])}</span></small>
-      ${focus ? `<div class="bar ${c}" style="height:5px;margin-top:6px"><i style="width:${pc}%"></i></div>` : ''}</div>
-    <button class="minus" data-dec="${k.id}" ${n ? '' : 'disabled'} aria-label="Remove a set">−</button>
+      <small><span class="lvl ${locked ? 'lock' : st.level === last ? 'max' : ''}">L${st.level + 1}/${last + 1}</span>${esc(step[0])} · <span class="goal">${esc(step[1])}</span></small>
+      ${focus && !locked ? `<div class="bar ${c}" style="height:5px;margin-top:6px"><i style="width:${pc}%"></i></div>` : ''}</div>
+    ${locked ? '' : `<button class="minus" data-dec="${k.id}" ${n ? '' : 'disabled'} aria-label="Remove a set">−</button>
     <div class="n ${n ? '' : 'zero'}">${n}</div>
-    <button class="plus" data-inc="${k.id}" aria-label="Add a set">+</button></div>
-    <details data-open="${k.id}"${openSk.has(k.id) ? ' open' : ''}><summary>${focus ? `${n} / ${t} sets this week · ` : ''}progression${since}</summary>
+    <button class="plus" data-inc="${k.id}" aria-label="Add a set">+</button>`}</div>
+    ${gate}
+    <details data-open="${k.id}"${openSk.has(k.id) ? ' open' : ''}><summary>${focus && !locked ? `${n} / ${t} sets this week · ` : ''}progression${since}</summary>
       <ol class="ladder">${k.steps.map((p, i) => `<li class="${i < st.level ? 'done' : i === st.level ? 'cur' : ''}">
-        <b>${i < st.level ? '✓' : 'L' + (i + 1)}</b><span>${esc(p[0])}</span><em>${esc(p[1])}</em></li>`).join('')}</ol>
+        <b>${i < st.level ? '✓' : 'L' + (i + 1)}</b><span>${esc(p[0])}${blocked(k.id, i) ? ' <i class="lk">locked</i>' : ''}</span><em>${esc(p[1])}</em></li>`).join('')}</ol>
       <div class="lvbtns"><button data-lvdown="${k.id}" ${st.level ? '' : 'disabled'}>← Back a level</button>
-        <button class="primary" data-lvup="${k.id}" ${st.level < last ? '' : 'disabled'}>${st.level < last ? 'Hit the goal → level up' : 'Mastered'}</button></div>
+        <button class="primary" data-lvup="${k.id}" ${st.level < last && !locked && !nextLocked ? '' : 'disabled'}>${
+          st.level >= last ? 'Mastered' : locked || nextLocked ? 'Locked — hit the benchmarks' : 'Hit the goal → level up'}</button></div>
     </details></div>`;
+}
+
+function benchHtml() {
+  // only show benchmarks that gate something you haven't unlocked yet first, then the rest
+  const pending = new Set(Object.keys(GATES).filter(id => !gateMet(id))
+    .flatMap(id => Object.entries(GATES[id].need).filter(([b, v]) => bestOf(b) < v).map(([b]) => b)));
+  const rows = [...BENCH].sort((x, y) => pending.has(y[0]) - pending.has(x[0])).map(([id, name, unit, step]) => {
+    const users = Object.keys(GATES).filter(g => GATES[g].need[id] != null);
+    const goal = Math.max(...users.map(g => GATES[g].need[id]));
+    return `<div class="ex bench">
+      <div class="name">${esc(name)}<small>For ${users.map(g => esc(ALL_SKILLS.find(k => k.id === g).name)).join(', ')} · goal ${goal}${unit === 's' ? 's' : ''}</small></div>
+      <button class="minus" data-bdec="${id}" ${bestOf(id) ? '' : 'disabled'} aria-label="Lower best">−</button>
+      <label class="bval ${bestOf(id) >= goal ? 'met' : ''}"><input type="number" min="0" inputmode="numeric" data-bset="${id}" value="${bestOf(id)}" aria-label="${esc(name)} best"><span class="u">${unit === 's' ? 's' : ''}</span></label>
+      <button class="minus" data-binc="${id}" aria-label="Raise best">+${step > 1 ? step : ''}</button></div>`;
+  }).join('');
+  const unlocked = Object.keys(GATES).filter(gateMet).length;
+  return `<details class="extras benchbox" data-open="_bench"${openSk.has('_bench') ? ' open' : ''}>
+    <summary><span>Benchmarks — your current bests</span><span>${unlocked}/${Object.keys(GATES).length} gates open</span></summary>
+    <section class="group"><div class="ghead"><small style="color:var(--dim)">Test yourself now and then and update these. Gated skills and levels unlock automatically.</small></div>${rows}</section>
+  </details>`;
 }
 
 // Which muscle group a skill's sets count towards
@@ -484,7 +558,7 @@ function render() {
     return ks.length ? `<section class="group"><div class="ghead"><h2>${esc(f.fam)} skills</h2></div>${ks.map(k => skRow(k, wd, false)).join('')}</section>` : '';
   }).join('');
   document.getElementById('groups').innerHTML =
-    `<h3 class="sechead">Must do</h3>` + must.map(g => groupCard(g, w, wd)).join('') +
+    `<h3 class="sechead">Must do</h3>` + must.map(g => groupCard(g, w, wd)).join('') + benchHtml() +
     `<details class="extras" data-open="_extras"${openSk.has('_extras') ? ' open' : ''}>
       <summary><span>If you've got energy</span><span>${restSets ? `${restSets} sets` : 'legs, grip & other skills'}</span></summary>
       ${rest.map(g => groupCard(g, w, wd)).join('')}${extraSkills}</details>`;
@@ -533,8 +607,19 @@ function showToast(msg, undo = false) {
 document.addEventListener('click', ev => {
   const t = ev.target.closest('button, .hrow'); if (!t) return;
   const ds = t.dataset;
+  if (ds.binc || ds.bdec) {
+    const id = ds.binc || ds.bdec, step = BNAME[id][3];
+    state.bench = state.bench || {};
+    const before = Object.keys(GATES).filter(gateMet);
+    state.bench[id] = Math.max(0, bestOf(id) + (ds.binc ? step : -step));
+    const opened = Object.keys(GATES).filter(g => gateMet(g) && !before.includes(g));
+    save(); render();
+    if (opened.length) showToast(`Unlocked: ${opened.map(g => ALL_SKILLS.find(k => k.id === g).name).join(', ')}`);
+    return;
+  }
   if (ds.lvup) {
     const k = ALL_SKILLS.find(x => x.id === ds.lvup), st = sk(k.id), nx = k.steps[st.level + 1];
+    if (blocked(k.id, st.level + 1)) return;
     return ask(`Hit ${k.steps[st.level][1]} on ${k.steps[st.level][0]}? You'll move up to ${nx[0]} (${nx[1]}).`, [{ label: 'Level up', cls: 'primary', fn: () => {
       st.level++; st.log.push({ level: st.level, date: iso(new Date()) }); save(); render(); showToast(`${k.name} → L${st.level + 1}`);
     } }]);
@@ -561,6 +646,14 @@ document.addEventListener('change', ev => {
   if (ds.ename) { state.exercises.find(e => e.id === ds.ename).name = t.value.trim() || 'Exercise'; }
   else if (ds.egroup) { state.exercises.find(e => e.id === ds.egroup).group = t.value; save(); render(); return; }
   else if (ds.gname) { state.groups.find(g => g.id === ds.gname).name = t.value.trim() || 'Group'; }
+  else if (ds.bset) {
+    const before = Object.keys(GATES).filter(gateMet);
+    state.bench = state.bench || {}; state.bench[ds.bset] = Math.max(0, parseInt(t.value) || 0);
+    const opened = Object.keys(GATES).filter(g => gateMet(g) && !before.includes(g));
+    save(); render();
+    if (opened.length) showToast(`Unlocked: ${opened.map(g => ALL_SKILLS.find(k => k.id === g).name).join(', ')}`);
+    return;
+  }
   else if (ds.ktarget) { sk(ds.ktarget).target = Math.max(0, parseInt(t.value) || 0); }
   else if (ds.kmust) { sk(ds.kmust).must = t.checked; }
   else if (ds.kgroup) { sk(ds.kgroup).group = t.value; }
@@ -605,7 +698,7 @@ document.getElementById('exportBtn').onclick = () => {
   ], json);
 };
 function importJson(txt) {
-  try { const s = JSON.parse(txt); if (!s.exercises || !s.groups) throw 0; s.v4 = s.v4 || false; s.v5 = s.v5 || false; s.v6 = s.v6 || false; state = migrate(s); state.weeks = state.weeks || {}; save(); render(); showToast('Backup imported'); }
+  try { const s = JSON.parse(txt); if (!s.exercises || !s.groups) throw 0; s.v4 = s.v4 || false; s.v5 = s.v5 || false; s.v6 = s.v6 || false; s.v7 = s.v7 || false; state = migrate(s); state.weeks = state.weeks || {}; save(); render(); showToast('Backup imported'); }
   catch (e) { showToast("That isn't a Set Tracker backup"); return false; }
 }
 document.getElementById('importBtn').onclick = () => ask('Paste a backup below, or choose a backup file. This replaces what is here now.', [
