@@ -78,6 +78,32 @@
   .hrow { display: flex; justify-content: space-between; padding: 6px 0; border-top: 1px solid var(--line); font-size: 14px; }
   .hrow:first-of-type { border-top: 0; }
   .hidden { display: none !important; }
+  .tabs { display: flex; gap: 6px; margin-top: 10px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 4px; }
+  .tabs button { flex: 1; border: 0; background: transparent; color: var(--dim); padding: 8px; font-weight: 600; }
+  .tabs button.on { background: var(--card2); color: var(--text); }
+  .sk { border-top: 1px solid var(--line); }
+  .sk .ex { border-top: 0; }
+  .lvl { display: inline-block; font-size: 11px; font-weight: 700; color: #052e16; background: var(--accent); border-radius: 6px; padding: 1px 6px; margin-right: 6px; vertical-align: 1px; }
+  .lvl.max { background: var(--warn); }
+  .goal { color: var(--text); opacity: .85; }
+  .sk details { padding: 0 14px 10px; }
+  .sk summary { color: var(--dim); font-size: 13px; cursor: pointer; list-style: none; padding: 2px 0; }
+  .sk summary::-webkit-details-marker { display: none; }
+  .sk summary::before { content: '▸ '; }
+  .sk details[open] summary::before { content: '▾ '; }
+  .ladder { list-style: none; margin: 8px 0 10px; padding: 0; }
+  .ladder li { display: flex; gap: 10px; align-items: baseline; padding: 6px 8px; border-radius: 8px; font-size: 14px; color: var(--dim); }
+  .ladder li b { min-width: 22px; font-variant-numeric: tabular-nums; }
+  .ladder li span { flex: 1; }
+  .ladder li em { font-style: normal; white-space: nowrap; font-size: 13px; }
+  .ladder li.done { color: var(--accent); }
+  .ladder li.cur { background: var(--card2); color: var(--text); outline: 1px solid #15803d; }
+  .lvbtns { display: flex; gap: 8px; }
+  .lvbtns button { flex: 1; font-size: 14px; }
+  .paused { padding: 8px 14px 12px; border-top: 1px solid var(--line); color: var(--dim); font-size: 13px; }
+  .edit-sk { display: grid; grid-template-columns: 1fr 56px auto; gap: 8px; align-items: center; padding: 8px 14px; border-top: 1px solid var(--line); font-size: 14px; }
+  .edit-sk label { display: flex; gap: 6px; align-items: center; color: var(--dim); font-size: 13px; white-space: nowrap; }
+  .edit-sk select { font-size: 13px; padding: 6px; grid-column: 1 / -1; }
   .modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: grid; place-items: center; z-index: 20; padding: 20px; }
   .modal .box { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px; width: 100%; max-width: 420px; }
   .modal p { margin: 0 0 14px; }
@@ -94,6 +120,7 @@
       <h1>Set Tracker</h1>
       <button id="editBtn">Edit</button>
     </div>
+    <div class="tabs" role="tablist"><button data-tab="basics">Basics</button><button data-tab="skills">Skills</button></div>
     <div class="weeknav">
       <button class="icon" id="prevWk" aria-label="Previous week">‹</button>
       <div class="label"><span id="wkLabel"></span><span class="sub" id="wkSub"></span></div>
@@ -125,7 +152,7 @@
   </div>
 
   <div class="history" id="history"></div>
-  <p class="hint">Tap + after each set. Weeks run Monday to Sunday and reset automatically.</p>
+  <p class="hint" id="hint"></p>
 </main>
 
 <div class="modal hidden" id="modal"><div class="box">
@@ -146,8 +173,7 @@ const DEFAULT = {
     { id: 'posterior', name: 'Hamstrings & Glutes', target: 10 },
     { id: 'calves',    name: 'Calves',           target: 6 },
     { id: 'core',      name: 'Core',             target: 12 },
-    { id: 'grip',      name: 'Grip',             target: 6 },
-    { id: 'skills',    name: 'Skills',           target: 12, perEx: true }
+    { id: 'grip',      name: 'Grip',             target: 6 }
   ],
   exercises: [
     { id: 'e1',  name: 'Push-up',              group: 'chest' },
@@ -164,37 +190,112 @@ const DEFAULT = {
     { id: 'e12', name: 'Calf raise',           group: 'calves' },
     { id: 'e13', name: 'Hanging leg raise',    group: 'core' },
     { id: 'e14', name: 'Hollow hold',          group: 'core' },
-    { id: 'e15', name: 'Dead hang',            group: 'grip' },
-    { id: 's1',  name: 'L-sit',                group: 'skills', target: 4 },
-    { id: 's2',  name: 'Tuck front lever',     group: 'skills', target: 4 },
-    { id: 's3',  name: 'Handstand hold',       group: 'skills', target: 4 },
-    { id: 's4',  name: 'Planche lean',         group: 'skills', target: 4 },
-    { id: 's5',  name: 'Muscle-up progression', group: 'skills', target: 4 }
+    { id: 'e15', name: 'Dead hang',            group: 'grip' }
   ],
+  skills: {},
+  tab: 'basics',
   weeks: {}
 };
 
-let state, editing = false, viewWeek, lastAction = null, toastTimer;
+// Skill progressions: each step is [name, goal to hit before levelling up]
+const TREE = [
+  { fam: 'Core & compression', skills: [
+    { id: 'k_hollow', name: 'Hollow body hold', steps: [
+      ['Tuck hollow hold', '3 × 30s'], ['One leg extended', '3 × 30s'], ['Full hollow hold', '3 × 30s'],
+      ['Full hollow hold', '3 × 60s'], ['Hollow rocks', '3 × 20']] },
+    { id: 'k_hhang', name: 'Hollow body hang', steps: [
+      ['Active scap hang', '3 × 20s'], ['Hollow hang, knees tucked', '3 × 20s'], ['Hollow hang, legs straight', '3 × 30s'],
+      ['Hollow hang, legs straight', '3 × 45s']] },
+    { id: 'k_compact', name: 'Compact leg lifts', steps: [
+      ['Seated knee lifts', '3 × 10'], ['Single straight-leg lifts', '3 × 10 / leg'], ['Double leg lifts, knees bent', '3 × 8'],
+      ['Straight-leg lifts, hands by hips', '3 × 8'], ['Straight-leg lifts, hands by knees', '3 × 8']] },
+    { id: 'k_lsit', name: 'L-sit', steps: [
+      ['Foot-supported L-sit', '3 × 20s'], ['One-leg L-sit', '3 × 15s / leg'], ['Tuck L-sit', '3 × 20s'],
+      ['Advanced tuck L-sit', '3 × 15s'], ['Full L-sit', '3 × 10s'], ['Full L-sit', '3 × 30s']] },
+    { id: 'k_straddle', name: 'Straddle sit', steps: [
+      ['Pike compression lifts', '3 × 10'], ['Straddle sit, hands in front', '3 × 30s'], ['Straddle sit, single heel lift', '3 × 10s / leg'],
+      ['Straddle L-sit', '3 × 5s'], ['Straddle L-sit', '3 × 15s']] }
+  ]},
+  { fam: 'Balance & inversion', skills: [
+    { id: 'k_frog', name: 'Frog stand', steps: [
+      ['Frog stand, toes on floor', '3 × 20s'], ['Frog stand', '3 × 10s'], ['Frog stand', '3 × 30s'], ['Frog stand', '1 × 60s']] },
+    { id: 'k_elbow', name: 'Elbow lever', steps: [
+      ['Elbow lever, feet supported', '3 × 20s'], ['Tucked elbow lever', '3 × 15s'], ['Straddle elbow lever', '3 × 10s'],
+      ['Full elbow lever', '3 × 15s'], ['One-arm elbow lever', '3 × 5s']] },
+    { id: 'k_shstand', name: 'Shoulder stand', steps: [
+      ['Floor shoulder stand (candle)', '3 × 30s'], ['Shoulder stand on parallettes, hips bent', '3 × 15s'],
+      ['Straight shoulder stand on parallettes', '3 × 20s'], ['Shoulder stand on rings', '3 × 10s']] },
+    { id: 'k_hs', name: 'Handstand', steps: [
+      ['Wall plank / wall walk', '3 × 30s'], ['Chest-to-wall handstand', '3 × 45s'], ['Wall toe pulls (balance off wall)', '3 × 10'],
+      ['Freestanding kick-ups', '10 tries, 5s+'], ['Freestanding handstand', '3 × 15s'], ['Freestanding handstand', '3 × 30s']] },
+    { id: 'k_hspu', name: 'Handstand push-up', steps: [
+      ['Feet-elevated pike push-up', '3 × 8'], ['Wall HSPU negatives', '3 × 5'], ['Partial-range wall HSPU', '3 × 5'],
+      ['Full wall HSPU', '3 × 5'], ['Deficit wall HSPU', '3 × 5'], ['Freestanding HSPU', '1 rep']] }
+  ]},
+  { fam: 'Straight-arm push', skills: [
+    { id: 'k_ppl', name: 'Pseudo planche lean', steps: [
+      ['Shallow lean', '3 × 20s'], ['Shoulders over wrists', '3 × 20s'], ['Deep lean', '3 × 20s'], ['Deep lean on parallettes', '3 × 30s']] },
+    { id: 'k_pppu', name: 'Pseudo planche push-up', steps: [
+      ['Push-up, hands by waist', '3 × 8'], ['PPPU, slight lean', '3 × 8'], ['PPPU, deep lean', '3 × 8'], ['PPPU on parallettes, deep lean', '3 × 10']] },
+    { id: 'k_tplanche', name: 'Tuck planche', steps: [
+      ['Straight-arm frog stand', '3 × 10s'], ['Tuck planche, knees on elbows (parallettes)', '3 × 5s'], ['Tuck planche', '3 × 10s'],
+      ['Tuck planche', '3 × 15s'], ['Advanced tuck planche', '3 × 5s'], ['Advanced tuck planche', '3 × 10s']] }
+  ]},
+  { fam: 'Pull & levers', skills: [
+    { id: 'k_german', name: 'German hang', steps: [
+      ['Rings German hang, feet on floor', '3 × 20s'], ['Tucked German hang', '3 × 20s'], ['German hang, legs extended', '3 × 30s'], ['Skin the cat', '3 × 5']] },
+    { id: 'k_fl', name: 'Front lever tuck', steps: [
+      ['Banded tuck front lever', '3 × 10s'], ['Tuck front lever', '3 × 5s'], ['Tuck front lever', '3 × 10s'],
+      ['Tuck front lever', '3 × 15s'], ['Advanced tuck front lever', '3 × 5s'], ['Advanced tuck front lever', '3 × 10s']] },
+    { id: 'k_bl', name: 'Tuck back lever', steps: [
+      ['Skin the cat negatives', '3 × 5'], ['Tuck back lever', '3 × 5s'], ['Tuck back lever', '3 × 15s'], ['Advanced tuck back lever', '3 × 10s']] },
+    { id: 'k_mu', name: 'Muscle-up', steps: [
+      ['Strict pull-ups', '3 × 5'], ['Explosive chest-to-bar pull-ups', '3 × 3'], ['Straight-bar dips', '3 × 8'],
+      ['Low-ring transition drill', '3 × 5'], ['Banded muscle-up', '3 × 3'], ['Muscle-up negatives', '3 × 3'],
+      ['Strict muscle-up', '1 rep'], ['Muscle-ups', '3 × 3']] }
+  ]},
+  { fam: 'Legs', skills: [
+    { id: 'k_pistol', name: 'Pistol squat', steps: [
+      ['Pistol to high box', '3 × 8 / leg'], ['Pistol to low box', '3 × 8 / leg'], ['Counterweight pistol', '3 × 5 / leg'],
+      ['Assisted pistol (door frame)', '3 × 5 / leg'], ['Full pistol', '3 × 3 / leg'], ['Full pistol', '3 × 8 / leg']] },
+    { id: 'k_rnordic', name: 'Reverse Nordic', steps: [
+      ['Short range (30° lean)', '3 × 8'], ['Half range', '3 × 8'], ['Full range, banded', '3 × 6'], ['Full range', '3 × 6']] }
+  ]},
+  { fam: 'Push strength', skills: [
+    { id: 'k_pike', name: 'Pike push-ups', steps: [
+      ['Pike push-up', '3 × 8'], ['Pike push-up', '3 × 12'], ['Feet-elevated pike push-up', '3 × 8'],
+      ['Feet-elevated pike push-up', '3 × 12'], ['Deficit feet-elevated pike push-up', '3 × 8']] },
+    { id: 'k_archer', name: 'Archer push-up', steps: [
+      ['Wide push-up', '3 × 10'], ['Incline archer push-up', '3 × 6 / side'], ['Archer push-up', '3 × 5 / side'],
+      ['Archer push-up', '3 × 8 / side'], ['Incline one-arm push-up', '3 × 5 / side']] }
+  ]},
+  { fam: 'Mobility', skills: [
+    { id: 'k_butcher', name: "Butcher's block", steps: [
+      ['Elbows on bench, hands together', '3 × 30s'], ['Deeper sit-back', '3 × 45s'], ['Deep sit-back', '3 × 60s'], ['Light weight in hands', '3 × 30s']] }
+  ]}
+];
+const ALL_SKILLS = TREE.flatMap(f => f.skills);
+
+let state, editing = false, openSk = new Set(), viewWeek, lastAction = null, toastTimer;
 
 function migrate(s) {
-  // v2: add the Skills group to trackers saved before it existed
-  if (!s.v2) {
-    if (!s.groups.some(g => g.id === 'skills')) s.groups.push(structuredClone(DEFAULT.groups.find(g => g.id === 'skills')));
-    DEFAULT.exercises.filter(e => e.group === 'skills' && !s.exercises.some(x => x.id === e.id))
-      .forEach(e => s.exercises.push({ ...e }));
-    s.v2 = true;
-  }
-  // v3: skills track a target per skill rather than a pooled total
-  if (!s.v3) {
-    const sk = s.groups.find(g => g.id === 'skills'); if (sk) sk.perEx = true;
-    s.exercises.forEach(e => { if (e.target == null) e.target = 4; });
-    s.v3 = true;
+  s.skills = s.skills || {};
+  s.tab = s.tab || 'basics';
+  // v4: the old 5-skill group in Basics moves to the Skills tab; this week's counts come with it
+  if (!s.v4) {
+    const map = { s1: 'k_lsit', s2: 'k_fl', s3: 'k_hs', s4: 'k_ppl', s5: 'k_mu' };
+    Object.values(s.weeks || {}).forEach(wd => Object.entries(map).forEach(([o, n]) => {
+      if (wd[o]) { wd[n] = (wd[n] || 0) + wd[o]; delete wd[o]; }
+    }));
+    s.exercises = s.exercises.filter(e => !(e.id in map));
+    s.groups = s.groups.filter(g => g.id !== 'skills' || s.exercises.some(e => e.group === 'skills'));
+    s.v4 = true;
   }
   return s;
 }
 function load() {
   try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.exercises) return migrate(s); } catch (e) {}
-  return { ...structuredClone(DEFAULT), v2: true, v3: true };
+  return { ...structuredClone(DEFAULT), v4: true };
 }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
 
@@ -243,12 +344,82 @@ function ask(msg, buttons, text) {
   m.classList.remove('hidden');
 }
 
+function sk(id) {
+  return state.skills[id] = state.skills[id] || { level: 0, active: true, target: 3, log: [] };
+}
+const nameOf = id => (state.exercises.find(e => e.id === id) || ALL_SKILLS.find(k => k.id === id) || { name: 'Set' }).name;
+
+function renderSkills(w) {
+  const wd = weekData(w);
+  const active = ALL_SKILLS.filter(k => sk(k.id).active);
+  let done = 0, target = 0, sets = 0, lv = 0, lvMax = 0;
+  active.forEach(k => { const n = wd[k.id] || 0, t = sk(k.id).target; done += Math.min(n, t); target += t; sets += n; });
+  ALL_SKILLS.forEach(k => { lv += sk(k.id).level; lvMax += k.steps.length - 1; });
+  const pct = target ? Math.round(done / target * 100) : 0;
+  document.querySelector('#totBar i').style.width = pct + '%';
+  document.getElementById('totText').textContent = `${sets} skill sets · ${lv}/${lvMax} levels climbed`;
+  document.getElementById('totPct').textContent = `${pct}% of weekly targets`;
+
+  return TREE.map(f => {
+    if (editing) {
+      return `<section class="group"><div class="ghead"><h2>${esc(f.fam)}</h2></div>
+        ${f.skills.map(k => { const st = sk(k.id); return `<div class="edit-sk">
+          <span>${esc(k.name)}</span>
+          <input type="number" min="0" inputmode="numeric" data-ktarget="${k.id}" value="${st.target}" aria-label="Weekly sets" style="width:100%">
+          <label><input type="checkbox" data-kactive="${k.id}" ${st.active ? 'checked' : ''} style="width:auto"> Training</label>
+          <select data-klevel="${k.id}" aria-label="Current level">${k.steps.map((p, i) =>
+            `<option value="${i}"${i === st.level ? ' selected' : ''}>L${i + 1} · ${esc(p[0])} · ${esc(p[1])}</option>`).join('')}</select>
+        </div>`; }).join('')}
+      </section>`;
+    }
+    const on = f.skills.filter(k => sk(k.id).active), off = f.skills.filter(k => !sk(k.id).active);
+    if (!on.length && !off.length) return '';
+    const hit = on.filter(k => (wd[k.id] || 0) >= sk(k.id).target && sk(k.id).target).length;
+    return `<section class="group"><div class="ghead"><div class="row" style="margin:0"><h2>${esc(f.fam)}</h2>
+        <span class="count ${on.length && hit === on.length ? 'done' : ''}">${on.length ? `${hit} of ${on.length} hit` : ''}</span></div></div>
+      ${on.map(k => {
+        const st = sk(k.id), n = wd[k.id] || 0, t = st.target, last = k.steps.length - 1, step = k.steps[st.level];
+        const pc = t ? Math.min(100, n / t * 100) : 0, c = n > t ? 'over' : n >= t && t ? 'done' : '';
+        const since = st.log.length ? ` · since ${fmt(fromIso(st.log[st.log.length - 1].date))}` : '';
+        return `<div class="sk"><div class="ex">
+          <div class="name">${esc(k.name)}
+            <small><span class="lvl ${st.level === last ? 'max' : ''}">L${st.level + 1}/${last + 1}</span>${esc(step[0])} · <span class="goal">${esc(step[1])}</span></small>
+            <div class="bar ${c}" style="height:5px;margin-top:6px"><i style="width:${pc}%"></i></div></div>
+          <button class="minus" data-dec="${k.id}" ${n ? '' : 'disabled'} aria-label="Remove a set">−</button>
+          <div class="n ${n ? '' : 'zero'}">${n}</div>
+          <button class="plus" data-inc="${k.id}" aria-label="Add a set">+</button></div>
+          <details data-open="${k.id}"${openSk.has(k.id) ? ' open' : ''}><summary>${n} / ${t} sets this week · progression${since}</summary>
+            <ol class="ladder">${k.steps.map((p, i) => `<li class="${i < st.level ? 'done' : i === st.level ? 'cur' : ''}">
+              <b>${i < st.level ? '✓' : 'L' + (i + 1)}</b><span>${esc(p[0])}</span><em>${esc(p[1])}</em></li>`).join('')}</ol>
+            <div class="lvbtns"><button data-lvdown="${k.id}" ${st.level ? '' : 'disabled'}>← Back a level</button>
+              <button class="primary" data-lvup="${k.id}" ${st.level < last ? '' : 'disabled'}>${st.level < last ? 'Hit the goal → level up' : 'Mastered'}</button></div>
+          </details></div>`;
+      }).join('')}
+      ${off.length ? `<div class="paused">Paused: ${off.map(k => esc(k.name)).join(', ')}</div>` : ''}
+    </section>`;
+  }).join('');
+}
+
 function render() {
   const w = viewWeek, start = fromIso(w), end = new Date(start); end.setDate(end.getDate() + 6);
   const isCurrent = w === thisWeek();
   document.getElementById('wkLabel').textContent = isCurrent ? 'This week' : `Week of ${fmt(start)}`;
   document.getElementById('wkSub').textContent = `${fmt(start)} – ${fmt(end)}`;
   document.getElementById('nextWk').disabled = isCurrent;
+
+  document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === state.tab));
+  document.getElementById('addEx').parentElement.classList.toggle('hidden', state.tab !== 'basics');
+  document.getElementById('hint').textContent = state.tab === 'skills'
+    ? 'Tap + after each skill set. Open a skill to see its ladder; level up once you hit the goal.'
+    : 'Tap + after each set. Weeks run Monday to Sunday and reset automatically.';
+  if (state.tab === 'skills') {
+    document.getElementById('groups').innerHTML = renderSkills(w);
+    document.getElementById('editTools').classList.toggle('hidden', !editing);
+    document.getElementById('editBtn').textContent = editing ? 'Done' : 'Edit';
+    document.getElementById('editBtn').classList.toggle('primary', editing);
+    document.getElementById('history').classList.add('hidden');
+    return;
+  }
 
   let done = 0, target = 0;
   state.groups.forEach(g => { done += gDone(w, g); target += gTarget(g); });
@@ -336,14 +507,14 @@ function bump(id, d) {
     const b = document.querySelector(`[data-inc="${id}"]`);
     if (b) b.classList.add('pop');
     if (navigator.vibrate) navigator.vibrate(15);
-    const ex = state.exercises.find(e => e.id === id);
     lastAction = { w, id, prev: cur };
-    showToast(`${ex.name} · set ${next}`);
+    showToast(`${nameOf(id)} · set ${next}`, true);
   }
 }
 
-function showToast(msg) {
+function showToast(msg, undo = false) {
   document.getElementById('toastMsg').textContent = msg;
+  document.getElementById('undoBtn').classList.toggle('hidden', !undo);
   const t = document.getElementById('toast'); t.classList.add('show');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2500);
 }
@@ -351,6 +522,14 @@ function showToast(msg) {
 document.addEventListener('click', ev => {
   const t = ev.target.closest('button, .hrow'); if (!t) return;
   const ds = t.dataset;
+  if (ds.tab) { state.tab = ds.tab; save(); render(); scrollTo(0, 0); return; }
+  if (ds.lvup) {
+    const k = ALL_SKILLS.find(x => x.id === ds.lvup), st = sk(k.id), nx = k.steps[st.level + 1];
+    return ask(`Hit ${k.steps[st.level][1]} on ${k.steps[st.level][0]}? You'll move up to ${nx[0]} (${nx[1]}).`, [{ label: 'Level up', cls: 'primary', fn: () => {
+      st.level++; st.log.push({ level: st.level, date: iso(new Date()) }); save(); render(); showToast(`${k.name} → L${st.level + 1}`);
+    } }]);
+  }
+  if (ds.lvdown) { const st = sk(ds.lvdown); if (st.level) { st.level--; st.log.push({ level: st.level, date: iso(new Date()) }); save(); render(); } return; }
   if (ds.inc) bump(ds.inc, 1);
   else if (ds.dec) bump(ds.dec, -1);
   else if (ds.goto) { viewWeek = ds.goto; render(); scrollTo(0, 0); }
@@ -372,6 +551,9 @@ document.addEventListener('change', ev => {
   if (ds.ename) { state.exercises.find(e => e.id === ds.ename).name = t.value.trim() || 'Exercise'; }
   else if (ds.egroup) { state.exercises.find(e => e.id === ds.egroup).group = t.value; save(); render(); return; }
   else if (ds.gname) { state.groups.find(g => g.id === ds.gname).name = t.value.trim() || 'Group'; }
+  else if (ds.ktarget) { sk(ds.ktarget).target = Math.max(0, parseInt(t.value) || 0); }
+  else if (ds.kactive) { sk(ds.kactive).active = t.checked; }
+  else if (ds.klevel) { const st = sk(ds.klevel); st.level = +t.value; st.log.push({ level: st.level, date: iso(new Date()) }); }
   else if (ds.etarget) { state.exercises.find(e => e.id === ds.etarget).target = Math.max(0, parseInt(t.value) || 0); }
   else if (ds.gper) { state.groups.find(g => g.id === ds.gper).perEx = t.checked; save(); render(); return; }
   else if (ds.gtarget) { state.groups.find(g => g.id === ds.gtarget).target = Math.max(0, parseInt(t.value) || 0); }
@@ -411,7 +593,7 @@ document.getElementById('exportBtn').onclick = () => {
   ], json);
 };
 function importJson(txt) {
-  try { const s = JSON.parse(txt); if (!s.exercises || !s.groups) throw 0; state = migrate(s); state.weeks = state.weeks || {}; save(); render(); showToast('Backup imported'); }
+  try { const s = JSON.parse(txt); if (!s.exercises || !s.groups) throw 0; s.v4 = s.v4 || false; state = migrate(s); state.weeks = state.weeks || {}; save(); render(); showToast('Backup imported'); }
   catch (e) { showToast("That isn't a Set Tracker backup"); return false; }
 }
 document.getElementById('importBtn').onclick = () => ask('Paste a backup below, or choose a backup file. This replaces what is here now.', [
@@ -421,6 +603,11 @@ document.getElementById('importBtn').onclick = () => ask('Paste a backup below, 
 document.getElementById('importFile').onchange = async ev => {
   const f = ev.target.files[0]; if (f) importJson(await f.text()); ev.target.value = '';
 };
+
+document.addEventListener('toggle', ev => {
+  const d = ev.target; if (!d.dataset || !d.dataset.open) return;
+  d.open ? openSk.add(d.dataset.open) : openSk.delete(d.dataset.open);
+}, true);
 
 // roll over to the new week if the app is left open past Monday
 document.addEventListener('visibilitychange', () => {
