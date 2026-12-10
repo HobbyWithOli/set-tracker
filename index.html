@@ -398,7 +398,9 @@ const target = gid => state.targets[gid] ?? GROUPS.find(g => g.id === gid).targe
 const best = b => state.bench[b] || 0;
 const gateMet = id => !GATES[id] || Object.entries(GATES[id].need).every(([b, v]) => best(b) >= v);
 const blocked = (id, lvl) => !!GATES[id] && lvl >= GATES[id].from && !gateMet(id);
-const visible = id => !blocked(id, st(id).level);
+const visible = id => !blocked(id, 0);
+// if a saved level sits behind a gate (e.g. bests were lowered), work at the highest open level instead
+const lvlOf = id => { let v = st(id).level; while (v > 0 && blocked(id, v)) v--; return v; };
 const groupTotal = (w, gid) => { const wd = weekData(w); return LADDERS.filter(l => l.group === gid).reduce((a, l) => a + (wd[l.id] || 0), 0); };
 const needs = id => Object.entries(GATES[id].need).filter(([b, v]) => best(b) < v)
   .map(([b, v]) => `${esc(BN[b][1])} ${best(b)}/${v}${BN[b][2] === 's' ? 's' : ''}`).join(', ');
@@ -415,7 +417,7 @@ function applyStart() {
 
 // ---------- rendering ----------
 function ladderCard(l, wd) {
-  const s = st(l.id), n = wd[l.id] || 0, last = l.steps.length - 1, [ex, goal] = l.steps[s.level];
+  const s = { ...st(l.id), level: lvlOf(l.id) }, n = wd[l.id] || 0, last = l.steps.length - 1, [ex, goal] = l.steps[s.level];
   const nextBlocked = s.level < last && blocked(l.id, s.level + 1);
   const open = openSet.has(l.id);
   return `<div class="lad">
@@ -534,7 +536,7 @@ function bump(id, d) {
   if (d > 0) {
     if (navigator.vibrate) navigator.vibrate(15);
     lastAction = { w, id, prev: cur };
-    showToast(`${LAD[id].steps[st(id).level][0]} · set ${next}`, true);
+    showToast(`${LAD[id].steps[lvlOf(id)][0]} · set ${next}`, true);
   }
 }
 function setLevel(id, lvl) { const s = st(id); s.level = lvl; s.log.push({ level: lvl, date: iso(new Date()) }); save(); render(); }
@@ -546,11 +548,11 @@ document.addEventListener('click', ev => {
   else if (ds.dec) bump(ds.dec, -1);
   else if (ds.view) { openSet.has(ds.view) ? openSet.delete(ds.view) : openSet.add(ds.view); render(); }
   else if (ds.lvup) {
-    const l = LAD[ds.lvup], s = st(l.id), [ex, goal] = l.steps[s.level], nx = l.steps[s.level + 1];
+    const l = LAD[ds.lvup], s = { level: lvlOf(ds.lvup) }, [ex, goal] = l.steps[s.level], nx = l.steps[s.level + 1];
     ask(`Hit ${goal} on ${ex}? Next up: ${nx[0]}, goal ${nx[1]}.`, [{ label: 'Level up', cls: 'primary', fn: () => {
       setLevel(l.id, s.level + 1); showToast(`${l.name}: now ${nx[0]}`); } }]);
   }
-  else if (ds.lvdown) { const s = st(ds.lvdown); if (s.level) setLevel(ds.lvdown, s.level - 1); }
+  else if (ds.lvdown) { const v = lvlOf(ds.lvdown); if (v) setLevel(ds.lvdown, v - 1); }
   else if (ds.goto) { viewWeek = ds.goto; render(); scrollTo(0, 0); }
 });
 document.addEventListener('change', ev => {
