@@ -100,6 +100,14 @@
   .ladder li.cur { background: var(--card2); color: var(--text); outline: 1px solid #15803d; }
   .lvbtns { display: flex; gap: 8px; }
   .lvbtns button { flex: 1; font-size: 14px; }
+  .focus { border-color: #15803d; }
+  .extras { margin-top: 18px; }
+  .extras > summary { display: flex; justify-content: space-between; list-style: none; cursor: pointer;
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; font-weight: 600; }
+  .extras > summary::-webkit-details-marker { display: none; }
+  .extras > summary span:last-child { color: var(--dim); font-weight: 400; font-size: 14px; }
+  .extras > summary span:first-child::before { content: '▸ '; color: var(--dim); }
+  .extras[open] > summary span:first-child::before { content: '▾ '; }
   .paused { padding: 8px 14px 12px; border-top: 1px solid var(--line); color: var(--dim); font-size: 13px; }
   .edit-sk { display: grid; grid-template-columns: 1fr 56px auto; gap: 8px; align-items: center; padding: 8px 14px; border-top: 1px solid var(--line); font-size: 14px; }
   .edit-sk label { display: flex; gap: 6px; align-items: center; color: var(--dim); font-size: 13px; white-space: nowrap; }
@@ -291,11 +299,20 @@ function migrate(s) {
     s.groups = s.groups.filter(g => g.id !== 'skills' || s.exercises.some(e => e.group === 'skills'));
     s.v4 = true;
   }
+  // v5: must-do focus list replaces the paused/training toggle
+  if (!s.v5) {
+    MUST.forEach(id => {
+      const st = s.skills[id] = s.skills[id] || { level: 0, target: 3, log: [] };
+      st.must = true; if (st.target === 3) st.target = 4;
+    });
+    Object.values(s.skills).forEach(st => { delete st.active; });
+    s.v5 = true;
+  }
   return s;
 }
 function load() {
   try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.exercises) return migrate(s); } catch (e) {}
-  return { ...structuredClone(DEFAULT), v4: true };
+  return migrate({ ...structuredClone(DEFAULT), v4: true });
 }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
 
@@ -345,59 +362,71 @@ function ask(msg, buttons, text) {
 }
 
 function sk(id) {
-  return state.skills[id] = state.skills[id] || { level: 0, active: true, target: 3, log: [] };
+  return state.skills[id] = state.skills[id] || { level: 0, target: 3, log: [] };
 }
 const nameOf = id => (state.exercises.find(e => e.id === id) || ALL_SKILLS.find(k => k.id === id) || { name: 'Set' }).name;
 
+// Upper-body / aesthetic focus for the wedding: these are the "must do" skills
+const MUST = ['k_pppu', 'k_archer', 'k_pike', 'k_mu', 'k_fl', 'k_lsit', 'k_hollow'];
+
+function skRow(k, wd, focus) {
+  const st = sk(k.id), n = wd[k.id] || 0, t = st.target, last = k.steps.length - 1, step = k.steps[st.level];
+  const pc = t ? Math.min(100, n / t * 100) : 0, c = n > t ? 'over' : n >= t && t ? 'done' : '';
+  const since = st.log.length ? ` · since ${fmt(fromIso(st.log[st.log.length - 1].date))}` : '';
+  return `<div class="sk"><div class="ex">
+    <div class="name">${esc(k.name)}
+      <small><span class="lvl ${st.level === last ? 'max' : ''}">L${st.level + 1}/${last + 1}</span>${esc(step[0])} · <span class="goal">${esc(step[1])}</span></small>
+      ${focus ? `<div class="bar ${c}" style="height:5px;margin-top:6px"><i style="width:${pc}%"></i></div>` : ''}</div>
+    <button class="minus" data-dec="${k.id}" ${n ? '' : 'disabled'} aria-label="Remove a set">−</button>
+    <div class="n ${n ? '' : 'zero'}">${n}</div>
+    <button class="plus" data-inc="${k.id}" aria-label="Add a set">+</button></div>
+    <details data-open="${k.id}"${openSk.has(k.id) ? ' open' : ''}><summary>${focus ? `${n} / ${t} sets this week · ` : ''}progression${since}</summary>
+      <ol class="ladder">${k.steps.map((p, i) => `<li class="${i < st.level ? 'done' : i === st.level ? 'cur' : ''}">
+        <b>${i < st.level ? '✓' : 'L' + (i + 1)}</b><span>${esc(p[0])}</span><em>${esc(p[1])}</em></li>`).join('')}</ol>
+      <div class="lvbtns"><button data-lvdown="${k.id}" ${st.level ? '' : 'disabled'}>← Back a level</button>
+        <button class="primary" data-lvup="${k.id}" ${st.level < last ? '' : 'disabled'}>${st.level < last ? 'Hit the goal → level up' : 'Mastered'}</button></div>
+    </details></div>`;
+}
+
 function renderSkills(w) {
   const wd = weekData(w);
-  const active = ALL_SKILLS.filter(k => sk(k.id).active);
-  let done = 0, target = 0, sets = 0, lv = 0, lvMax = 0;
-  active.forEach(k => { const n = wd[k.id] || 0, t = sk(k.id).target; done += Math.min(n, t); target += t; sets += n; });
-  ALL_SKILLS.forEach(k => { lv += sk(k.id).level; lvMax += k.steps.length - 1; });
+  const must = ALL_SKILLS.filter(k => sk(k.id).must);
+  let done = 0, target = 0, sets = 0, extra = 0;
+  must.forEach(k => { const n = wd[k.id] || 0, t = sk(k.id).target; done += Math.min(n, t); target += t; sets += n; });
+  ALL_SKILLS.filter(k => !sk(k.id).must).forEach(k => extra += wd[k.id] || 0);
   const pct = target ? Math.round(done / target * 100) : 0;
   document.querySelector('#totBar i').style.width = pct + '%';
-  document.getElementById('totText').textContent = `${sets} skill sets · ${lv}/${lvMax} levels climbed`;
-  document.getElementById('totPct').textContent = `${pct}% of weekly targets`;
+  document.getElementById('totText').textContent = `Must do: ${done}/${target} sets` + (extra ? ` · +${extra} extra` : '');
+  document.getElementById('totPct').textContent = `${pct}%`;
 
-  return TREE.map(f => {
-    if (editing) {
-      return `<section class="group"><div class="ghead"><h2>${esc(f.fam)}</h2></div>
+  if (editing) {
+    return `<p class="hint" style="margin-top:14px">Tick <b>Must do</b> for your focus skills. Weekly targets only apply to must-do skills.</p>` +
+      TREE.map(f => `<section class="group"><div class="ghead"><h2>${esc(f.fam)}</h2></div>
         ${f.skills.map(k => { const st = sk(k.id); return `<div class="edit-sk">
           <span>${esc(k.name)}</span>
           <input type="number" min="0" inputmode="numeric" data-ktarget="${k.id}" value="${st.target}" aria-label="Weekly sets" style="width:100%">
-          <label><input type="checkbox" data-kactive="${k.id}" ${st.active ? 'checked' : ''} style="width:auto"> Training</label>
+          <label><input type="checkbox" data-kmust="${k.id}" ${st.must ? 'checked' : ''} style="width:auto"> Must do</label>
           <select data-klevel="${k.id}" aria-label="Current level">${k.steps.map((p, i) =>
             `<option value="${i}"${i === st.level ? ' selected' : ''}>L${i + 1} · ${esc(p[0])} · ${esc(p[1])}</option>`).join('')}</select>
         </div>`; }).join('')}
-      </section>`;
-    }
-    const on = f.skills.filter(k => sk(k.id).active), off = f.skills.filter(k => !sk(k.id).active);
-    if (!on.length && !off.length) return '';
-    const hit = on.filter(k => (wd[k.id] || 0) >= sk(k.id).target && sk(k.id).target).length;
-    return `<section class="group"><div class="ghead"><div class="row" style="margin:0"><h2>${esc(f.fam)}</h2>
-        <span class="count ${on.length && hit === on.length ? 'done' : ''}">${on.length ? `${hit} of ${on.length} hit` : ''}</span></div></div>
-      ${on.map(k => {
-        const st = sk(k.id), n = wd[k.id] || 0, t = st.target, last = k.steps.length - 1, step = k.steps[st.level];
-        const pc = t ? Math.min(100, n / t * 100) : 0, c = n > t ? 'over' : n >= t && t ? 'done' : '';
-        const since = st.log.length ? ` · since ${fmt(fromIso(st.log[st.log.length - 1].date))}` : '';
-        return `<div class="sk"><div class="ex">
-          <div class="name">${esc(k.name)}
-            <small><span class="lvl ${st.level === last ? 'max' : ''}">L${st.level + 1}/${last + 1}</span>${esc(step[0])} · <span class="goal">${esc(step[1])}</span></small>
-            <div class="bar ${c}" style="height:5px;margin-top:6px"><i style="width:${pc}%"></i></div></div>
-          <button class="minus" data-dec="${k.id}" ${n ? '' : 'disabled'} aria-label="Remove a set">−</button>
-          <div class="n ${n ? '' : 'zero'}">${n}</div>
-          <button class="plus" data-inc="${k.id}" aria-label="Add a set">+</button></div>
-          <details data-open="${k.id}"${openSk.has(k.id) ? ' open' : ''}><summary>${n} / ${t} sets this week · progression${since}</summary>
-            <ol class="ladder">${k.steps.map((p, i) => `<li class="${i < st.level ? 'done' : i === st.level ? 'cur' : ''}">
-              <b>${i < st.level ? '✓' : 'L' + (i + 1)}</b><span>${esc(p[0])}</span><em>${esc(p[1])}</em></li>`).join('')}</ol>
-            <div class="lvbtns"><button data-lvdown="${k.id}" ${st.level ? '' : 'disabled'}>← Back a level</button>
-              <button class="primary" data-lvup="${k.id}" ${st.level < last ? '' : 'disabled'}>${st.level < last ? 'Hit the goal → level up' : 'Mastered'}</button></div>
-          </details></div>`;
-      }).join('')}
-      ${off.length ? `<div class="paused">Paused: ${off.map(k => esc(k.name)).join(', ')}</div>` : ''}
-    </section>`;
+      </section>`).join('');
+  }
+
+  const hit = must.filter(k => (wd[k.id] || 0) >= sk(k.id).target && sk(k.id).target).length;
+  const mustHtml = `<section class="group focus"><div class="ghead"><div class="row" style="margin:0"><h2>Must do</h2>
+      <span class="count ${must.length && hit === must.length ? 'done' : ''}">${hit} of ${must.length} hit</span></div>
+      <small style="color:var(--dim)">Upper body & abs — the wedding list</small></div>
+    ${must.length ? must.map(k => skRow(k, wd, true)).join('') : '<div class="paused">Nothing ticked yet — tap Edit and tick Must do.</div>'}
+  </section>`;
+
+  const extraHtml = TREE.map(f => {
+    const ks = f.skills.filter(k => !sk(k.id).must);
+    if (!ks.length) return '';
+    return `<section class="group"><div class="ghead"><h2>${esc(f.fam)}</h2></div>${ks.map(k => skRow(k, wd, false)).join('')}</section>`;
   }).join('');
+
+  return mustHtml + `<details class="extras"${openSk.has('_extras') ? ' open' : ''} data-open="_extras">
+    <summary><span>If you've got energy</span><span>${extra ? `${extra} sets` : `${ALL_SKILLS.length - must.length} skills`}</span></summary>${extraHtml}</details>`;
 }
 
 function render() {
@@ -552,7 +581,7 @@ document.addEventListener('change', ev => {
   else if (ds.egroup) { state.exercises.find(e => e.id === ds.egroup).group = t.value; save(); render(); return; }
   else if (ds.gname) { state.groups.find(g => g.id === ds.gname).name = t.value.trim() || 'Group'; }
   else if (ds.ktarget) { sk(ds.ktarget).target = Math.max(0, parseInt(t.value) || 0); }
-  else if (ds.kactive) { sk(ds.kactive).active = t.checked; }
+  else if (ds.kmust) { sk(ds.kmust).must = t.checked; }
   else if (ds.klevel) { const st = sk(ds.klevel); st.level = +t.value; st.log.push({ level: st.level, date: iso(new Date()) }); }
   else if (ds.etarget) { state.exercises.find(e => e.id === ds.etarget).target = Math.max(0, parseInt(t.value) || 0); }
   else if (ds.gper) { state.groups.find(g => g.id === ds.gper).perEx = t.checked; save(); render(); return; }
@@ -593,7 +622,7 @@ document.getElementById('exportBtn').onclick = () => {
   ], json);
 };
 function importJson(txt) {
-  try { const s = JSON.parse(txt); if (!s.exercises || !s.groups) throw 0; s.v4 = s.v4 || false; state = migrate(s); state.weeks = state.weeks || {}; save(); render(); showToast('Backup imported'); }
+  try { const s = JSON.parse(txt); if (!s.exercises || !s.groups) throw 0; s.v4 = s.v4 || false; s.v5 = s.v5 || false; state = migrate(s); state.weeks = state.weeks || {}; save(); render(); showToast('Backup imported'); }
   catch (e) { showToast("That isn't a Set Tracker backup"); return false; }
 }
 document.getElementById('importBtn').onclick = () => ask('Paste a backup below, or choose a backup file. This replaces what is here now.', [
