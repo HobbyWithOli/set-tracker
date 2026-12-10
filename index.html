@@ -397,7 +397,7 @@ const st = id => state.ladders[id] = state.ladders[id] || { level: LAD[id].start
 const target = gid => state.targets[gid] ?? GROUPS.find(g => g.id === gid).target;
 const best = b => state.bench[b] || 0;
 const gateMet = id => !GATES[id] || Object.entries(GATES[id].need).every(([b, v]) => best(b) >= v);
-const blocked = (id, lvl) => !!GATES[id] && lvl >= GATES[id].from && !gateMet(id);
+const blocked = (id, lvl) => !!state.gates && !!GATES[id] && lvl >= GATES[id].from && !gateMet(id);
 const visible = id => !blocked(id, 0);
 // if a saved level sits behind a gate (e.g. bests were lowered), work at the highest open level instead
 const lvlOf = id => { let v = st(id).level; while (v > 0 && blocked(id, v)) v--; return v; };
@@ -451,7 +451,10 @@ function groupSection(g, w, wd, ladders, showBar) {
 }
 
 function editHtml() {
-  return `<p class="note" style="margin-top:14px">Tick <b>Must do</b> to move a ladder to the top. Weekly targets are sets per muscle group, counting every ladder in it.</p>` +
+  return `<section class="group"><div class="ghead"><label class="target-row" style="color:var(--text)">
+      <input type="checkbox" data-gates ${state.gates ? 'checked' : ''} style="width:auto"> Lock ladders behind strength benchmarks</label>
+      <small style="color:var(--dim)">Off: every ladder and level is open, so you can set your starting levels below.</small></div></section>
+    <p class="note" style="margin-top:14px">Tick <b>Must do</b> to move a ladder to the top. Weekly targets are sets per muscle group, counting every ladder in it.</p>` +
     GROUPS.map(g => `<section class="group"><div class="ghead"><div class="row"><h2>${esc(g.name)}</h2></div>
       <div class="target-row">Weekly target <input type="number" min="0" inputmode="numeric" data-gtarget="${g.id}" value="${target(g.id)}"> sets</div></div>
       ${LADDERS.filter(l => l.group === g.id).map(l => { const s = st(l.id); return `<div class="edit-sk">
@@ -557,6 +560,7 @@ document.addEventListener('click', ev => {
 });
 document.addEventListener('change', ev => {
   const t = ev.target, ds = t.dataset;
+  if (ds.gates !== undefined && t.type === 'checkbox' && 'gates' in ds) { state.gates = t.checked; save(); render(); return; }
   if (ds.gtarget) state.targets[ds.gtarget] = Math.max(0, parseInt(t.value) || 0);
   else if (ds.must) st(ds.must).must = t.checked;
   else if (ds.level) { setLevel(ds.level, +t.value); return; }
