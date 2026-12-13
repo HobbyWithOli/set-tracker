@@ -215,15 +215,15 @@ const KEY = 'setTracker.v1';
 
 // ---------- muscle groups ----------
 const GROUPS = [
-  { id: 'chest', name: 'Chest', target: 10, upper: true },
-  { id: 'back', name: 'Back', target: 12, upper: true },
-  { id: 'shoulders', name: 'Shoulders', target: 8, upper: true },
-  { id: 'arms', name: 'Arms', target: 6, upper: true },
-  { id: 'core', name: 'Core', target: 12, upper: true },
-  { id: 'quads', name: 'Quads', target: 10 },
-  { id: 'posterior', name: 'Hamstrings & glutes', target: 10 },
-  { id: 'calves', name: 'Calves', target: 6 },
-  { id: 'grip', name: 'Grip', target: 6 }
+  { id: 'chest', name: 'Chest', target: 8, upper: true },
+  { id: 'back', name: 'Back', target: 10, upper: true },
+  { id: 'shoulders', name: 'Shoulders', target: 6, upper: true },
+  { id: 'arms', name: 'Arms', target: 4, upper: true },
+  { id: 'core', name: 'Core', target: 8, upper: true },
+  { id: 'quads', name: 'Quads', target: 4 },
+  { id: 'posterior', name: 'Hamstrings & glutes', target: 4 },
+  { id: 'calves', name: 'Calves', target: 3 },
+  { id: 'grip', name: 'Grip', target: 4 }
 ];
 
 // ---------- ladders: [ladder name, group, must-do by default, steps [exercise, goal]] ----------
@@ -353,9 +353,11 @@ const START = [
 let state, editing = false, viewWeek, lastAction = null, toastTimer, openSet = new Set();
 
 // ---------- storage & migration ----------
-function blank() { return { v: 9, ladders: {}, targets: {}, bench: { pullups: 1 }, weeks: {}, setupDone: false }; }
+function blank() { return { v: 10, ladders: {}, targets: {}, bench: { pullups: 1 }, weeks: {}, setupDone: false }; }
 function migrate(s) {
-  if (s.v === 9) return s;
+  if (s.v === 10) return s;
+  // v10: realistic cut targets replace the old ones
+  if (s.v === 9) { s.v = 10; s.targets = {}; return s; }
   // from the earlier exercise/skill versions: carry over levels, must-do picks, bests and logged sets
   const n = blank();
   n.bench = Object.assign({ pullups: 1 }, s.bench || {});
@@ -377,6 +379,7 @@ function migrate(s) {
     n.weeks[w] = out;
   });
   n.needStart = true;
+  n.targets = {};
   return n;
 }
 function load() {
